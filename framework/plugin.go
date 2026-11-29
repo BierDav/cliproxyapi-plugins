@@ -57,6 +57,7 @@ type Capabilities struct {
 	ModelProvider         bool                         `json:"model_provider"`
 	AuthProvider          bool                         `json:"auth_provider"`
 	QuotaProvider         bool                         `json:"quota_provider"`
+	ModelRouter           bool                         `json:"model_router"`
 	Executor              bool                         `json:"executor"`
 	ExecutorModelScope    pluginapi.ExecutorModelScope `json:"executor_model_scope"`
 	ExecutorInputFormats  []string                     `json:"executor_input_formats"`

@@ -3,6 +3,7 @@ module github.com/BierDav/cliproxyapi-plugins
 go 1.26.10
 
 require (
+	github.com/gorilla/websocket v1.5.3
 	github.com/router-for-me/CLIProxyAPI/v8 v8.0.48
 	github.com/tidwall/gjson v1.18.0
 	github.com/tidwall/sjson v1.2.5
