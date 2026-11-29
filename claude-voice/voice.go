@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -85,6 +86,7 @@ func transcribe(ctx context.Context, token string, j job) (string, error) {
 		header.Set("X-Config-Keyterms", k)
 	}
 	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: http.ProxyFromEnvironment}
+	j.trace.mark("dial")
 	conn, resp, err := dialer.DialContext(ctx, streamURL(j.language), header)
 	if err != nil {
 		if resp != nil {
@@ -97,13 +99,14 @@ func transcribe(ctx context.Context, token string, j job) (string, error) {
 		return "", fmt.Errorf("connect to Claude's dictation: %w", err)
 	}
 	defer conn.Close()
+	j.trace.mark("open")
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetReadDeadline(deadline)
 		_ = conn.SetWriteDeadline(deadline)
 	}
 
 	results := make(chan result, 1)
-	go read(conn, results)
+	go read(conn, results, j.trace)
 
 	send := func(kind int, data []byte) error { return conn.WriteMessage(kind, data) }
 	if err := send(websocket.TextMessage, []byte(keepAlive)); err != nil {
@@ -118,6 +121,7 @@ func transcribe(ctx context.Context, token string, j job) (string, error) {
 	if err := send(websocket.TextMessage, []byte(closeStream)); err != nil {
 		return "", fmt.Errorf("send to Claude's dictation: %w", err)
 	}
+	j.trace.mark("sent")
 	select {
 	case r := <-results:
 		return r.text, r.err
@@ -133,7 +137,7 @@ type result struct {
 
 // read collects the transcript until the server closes the stream: each
 // TranscriptText replaces the current utterance, TranscriptEndpoint ends it.
-func read(conn *websocket.Conn, out chan<- result) {
+func read(conn *websocket.Conn, out chan<- result, tr *trace) {
 	var done []string
 	current := ""
 	finish := func(err error) {
@@ -145,6 +149,7 @@ func read(conn *websocket.Conn, out chan<- result) {
 	for {
 		kind, data, err := conn.ReadMessage()
 		if err != nil {
+			tr.mark("close")
 			var closed *websocket.CloseError
 			if errors.As(err, &closed) && (closed.Code == websocket.CloseNormalClosure || closed.Code == websocket.CloseNoStatusReceived) {
 				finish(nil)
@@ -173,8 +178,12 @@ func read(conn *websocket.Conn, out chan<- result) {
 		}
 		switch m.Type {
 		case "TranscriptText", "TranscriptInterim":
+			if current == "" {
+				tr.mark("text")
+			}
 			current = m.Data
 		case "TranscriptEndpoint":
+			tr.mark("endpoint")
 			if c := strings.TrimSpace(current); c != "" {
 				done = append(done, c)
 			}
@@ -191,4 +200,35 @@ func read(conn *websocket.Conn, out chan<- result) {
 			return
 		}
 	}
+}
+
+// trace notes when each step of a transcription happened, in milliseconds
+// since the request came, for the X-Claude-Voice-Timing header and the log.
+// A nil trace notes nothing.
+type trace struct {
+	mu    sync.Mutex
+	start time.Time
+	marks []string
+}
+
+func newTrace() *trace { return &trace{start: time.Now()} }
+
+func (t *trace) mark(name string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.marks) < 32 {
+		t.marks = append(t.marks, fmt.Sprintf("%s=%d", name, time.Since(t.start).Milliseconds()))
+	}
+}
+
+func (t *trace) String() string {
+	if t == nil {
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.Join(t.marks, " ")
 }
