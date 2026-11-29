@@ -101,9 +101,21 @@ func load(entry pluginapi.HostAuthFileEntry, now time.Time) (account, error) {
 // An account the server refuses (signed out, rate limited) gives way to the
 // next; a failure of the audio itself does not.
 func transcribeWithAnyAccount(ctx context.Context, callback string, j job) (string, account, error) {
+	var text string
+	acc, err := withAnyAccount(ctx, callback, func(a account) error {
+		var err error
+		text, err = transcribe(ctx, a.token, j)
+		return err
+	})
+	return text, acc, err
+}
+
+// withAnyAccount runs try with each usable account in turn until one isn't
+// refused, and returns the account that was used.
+func withAnyAccount(ctx context.Context, callback string, try func(account) error) (account, error) {
 	entries, err := candidates()
 	if err != nil {
-		return "", account{}, err
+		return account{}, err
 	}
 	var last error = errNoAccount
 	for _, entry := range entries {
@@ -112,9 +124,9 @@ func transcribeWithAnyAccount(ctx context.Context, callback string, j job) (stri
 			last = err
 			continue
 		}
-		text, err := transcribe(ctx, acc.token, j)
+		err = try(acc)
 		if err == nil {
-			return text, acc, nil
+			return acc, nil
 		}
 		last = err
 		var refused *refusedError
@@ -130,12 +142,12 @@ func transcribeWithAnyAccount(ctx context.Context, callback string, j job) (stri
 	var refused *refusedError
 	switch {
 	case errors.As(last, &status):
-		return "", account{}, status
+		return account{}, status
 	case errors.As(last, &refused):
-		return "", account{}, newStatusError(503, "No Claude account accepted the dictation (last: HTTP %d)", refused.status)
+		return account{}, newStatusError(503, "No Claude account accepted the dictation (last: HTTP %d)", refused.status)
 	case errors.Is(last, errNoAccount):
-		return "", account{}, newStatusError(503, "No usable %s account for Claude Voice", currentConfig().Provider)
+		return account{}, newStatusError(503, "No usable %s account for Claude Voice", currentConfig().Provider)
 	default:
-		return "", account{}, newStatusError(502, "Claude Voice failed: %v", last)
+		return account{}, newStatusError(502, "Claude Voice failed: %v", last)
 	}
 }

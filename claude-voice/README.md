@@ -66,5 +66,44 @@ saves one. An account the dictation server refuses (HTTP 401, 403 or 429) gives
 way to the next. The answer reports the account that transcribed as the
 request's usage attribution.
 
-The audio goes to the server as fast as it accepts it, so a request takes
-about one to two seconds after the upload, whatever the utterance's length.
+## Timing
+
+The audio goes to the server as fast as it accepts it. Opening the dictation
+stream takes about 0.7 s, and the server writes down about four seconds of
+audio per second, so one request answers 1 to 2.5 s after the upload. Every
+answer has an `X-Claude-Voice-Timing` header, and the plugin logs the same at
+info level: the milliseconds since the request reached the plugin at which the
+stream was dialed (`dial`) and open (`open`), all audio was sent (`sent`),
+each utterance's first words (`text`) and end (`endpoint`) arrived, the server
+closed the stream (`close`) and the answer was ready (`done`).
+
+## Voice sessions
+
+To have speech written down while the user is still talking, as Claude Code
+does, send it in pieces that name a session:
+
+```json
+{
+  "model": "claude-voice",
+  "language": "de",
+  "keyterms": ["Ada Lovelace"],
+  "voice_session": {"id": "4f1c…", "seq": 0, "final": false},
+  "messages": [{"role": "user", "content": [
+    {"type": "input_audio", "input_audio": {"format": "pcm16", "data": "<base64>"}}
+  ]}]
+}
+```
+
+- `seq` 0 opens the stream (with that request's `language` and `keyterms`) on
+  one account; it may have no audio, to open the stream before the user
+  speaks. Each later piece has the next `seq` and the audio recorded since the
+  last one; send them one after the other.
+- Each answer is what was heard so far. The piece with `final: true` (with or
+  without audio) ends the session and answers with the whole transcript, about
+  0.3 s after the last words, since the server has kept up.
+- A piece sent again with the same `seq` adds nothing and answers with the
+  transcript so far.
+- HTTP 409 means the session is unknown (it idled out after 45 s, ended, or
+  another gateway took over) or a piece is missing: send the whole utterance
+  in one request instead. Sessions live in the plugin's memory, so every piece
+  must reach the same gateway.
