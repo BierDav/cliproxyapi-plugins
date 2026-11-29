@@ -300,6 +300,9 @@ func TestExecuteFallsThroughRefusedAccounts(t *testing.T) {
 		if resp.Attribution == nil || resp.Attribution.AuthIndex != "alex" || resp.Attribution.Source != "claude-alex" {
 			t.Fatalf("attribution = %+v", resp.Attribution)
 		}
+		if timing := resp.Headers.Get(timingHeader); !strings.Contains(timing, "sent=") || !strings.Contains(timing, "endpoint=") || !strings.Contains(timing, "done=") {
+			t.Fatalf("timing = %q", timing)
+		}
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
