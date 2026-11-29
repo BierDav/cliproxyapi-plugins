@@ -45,6 +45,8 @@ type job struct {
 	pcm      []byte
 	language string
 	keyterms []string
+	// trace times the transcription (nil in tests that don't care).
+	trace *trace
 }
 
 // parseJob reads the newest input_audio part of an OpenAI Chat Completions
@@ -140,23 +142,35 @@ func execute(method string, raw []byte) (any, error) {
 	if stream && req.StreamID == "" {
 		return nil, fmt.Errorf("Missing output stream")
 	}
+	j.trace = newTrace()
 	ctx, cancel := context.WithTimeout(context.Background(), transcribeTimeout(len(j.pcm)))
 	defer cancel()
 	text, account, err := transcribeWithAnyAccount(ctx, req.Callback, j)
 	if err != nil {
 		return nil, err
 	}
+	j.trace.mark("done")
+	timing := j.trace.String()
+	host().Log(req.Callback, "info", "Claude Voice transcribed", map[string]any{
+		"audio_ms": len(j.pcm) * 1000 / (sampleRate * 2), "timing": timing, "auth_index": account.index})
 	attribution := &usageAttribution{AuthIndex: account.index, AuthType: "oauth", Source: account.label}
 	id := fmt.Sprintf("chatcmpl-voice-%d", time.Now().UnixNano())
 	created := time.Now().Unix()
 	if !stream {
 		return executorResponse{Payload: completion(id, created, text),
-			Headers: http.Header{"Content-Type": {"application/json"}}, Attribution: attribution}, nil
+			Headers: http.Header{"Content-Type": {"application/json"}, timingHeader: {timing}}, Attribution: attribution}, nil
 	}
 	go emitStream(req.StreamID, id, created, text)
-	return map[string]any{"headers": http.Header{"Content-Type": {"text/event-stream"}, "Cache-Control": {"no-cache"}},
+	return map[string]any{"headers": http.Header{"Content-Type": {"text/event-stream"}, "Cache-Control": {"no-cache"}, timingHeader: {timing}},
 		"attribution": attribution}, nil
 }
+
+// timingHeader tells the client when each step of its transcription
+// happened: milliseconds since the request reached the plugin, for dialing
+// Claude's dictation (dial), the open stream (open), all audio sent (sent),
+// the first words of each utterance (text), each end of an utterance
+// (endpoint), the server closing the stream (close) and the answer (done).
+const timingHeader = "X-Claude-Voice-Timing"
 
 // transcribeTimeout allows the audio's length (it is sent faster than real
 // time, but the server may pace it) plus time to connect and finish.
