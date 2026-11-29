@@ -47,6 +47,8 @@ type job struct {
 	keyterms []string
 	// trace times the transcription (nil in tests that don't care).
 	trace *trace
+	// session is the voice session the audio belongs to, if any (session.go).
+	session *sessionRef
 }
 
 // parseJob reads the newest input_audio part of an OpenAI Chat Completions
@@ -57,6 +59,21 @@ func parseJob(payload, original []byte) (job, error) {
 		body = original
 	}
 	var j job
+	// Extra fields can be dropped from the translated payload; the client's own request has them.
+	lookup := func(path string) gjson.Result {
+		if v := gjson.GetBytes(original, path); v.Exists() {
+			return v
+		}
+		return gjson.GetBytes(payload, path)
+	}
+	if ref := lookup("voice_session"); ref.Exists() {
+		id := strings.TrimSpace(ref.Get("id").String())
+		seq := ref.Get("seq")
+		if id == "" || len(id) > 128 || !seq.Exists() || seq.Int() < 0 {
+			return j, newStatusError(400, "voice_session needs an id and a seq from 0")
+		}
+		j.session = &sessionRef{ID: id, Seq: int(seq.Int()), Final: ref.Get("final").Bool()}
+	}
 	var audio gjson.Result
 	messages := gjson.GetBytes(body, "messages").Array()
 	for i := len(messages) - 1; i >= 0 && !audio.Exists(); i-- {
@@ -66,40 +83,22 @@ func parseJob(payload, original []byte) (job, error) {
 			}
 		}
 	}
-	if !audio.Exists() {
+	if !audio.Exists() && j.session == nil {
 		return j, newStatusError(400, "The request has no input_audio part")
 	}
-	data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(audio.Get("data").String()))
-	if err != nil {
-		return j, newStatusError(400, "input_audio.data is not base64")
-	}
-	format := strings.ToLower(strings.TrimSpace(audio.Get("format").String()))
-	switch format {
-	case "wav", "":
-		j.pcm, err = wavToPCM(data)
+	if data := strings.TrimSpace(audio.Get("data").String()); data != "" || j.session == nil {
+		pcm, err := decodeAudio(data, audio.Get("format").String())
 		if err != nil {
-			return j, newStatusError(400, "Unreadable WAV audio: %v", err)
+			return j, err
 		}
-	case "pcm16", "pcm", "linear16":
-		if len(data)%2 != 0 {
-			return j, newStatusError(400, "PCM audio has an odd number of bytes")
-		}
-		j.pcm = data
-	default:
-		return j, newStatusError(400, "Unsupported audio format %q; send wav or 16 kHz mono pcm16", format)
+		j.pcm = pcm
 	}
-	if len(j.pcm) == 0 {
+	// A piece of a voice session may be empty: the first opens the stream, the last ends it.
+	if len(j.pcm) == 0 && j.session == nil {
 		return j, newStatusError(400, "The audio is empty")
 	}
 	if len(j.pcm) > maxAudio {
 		return j, newStatusError(413, "The audio is longer than ten minutes")
-	}
-	// Extra fields can be dropped from the translated payload; the client's own request has them.
-	lookup := func(path string) gjson.Result {
-		if v := gjson.GetBytes(original, path); v.Exists() {
-			return v
-		}
-		return gjson.GetBytes(payload, path)
 	}
 	j.language = strings.TrimSpace(lookup("language").String())
 	if j.language == "" {
@@ -112,6 +111,30 @@ func parseJob(payload, original []byte) (job, error) {
 		j.keyterms = append(j.keyterms, k.String())
 	}
 	return j, nil
+}
+
+// decodeAudio reads input_audio data: WAV (any rate and channels, made 16 kHz
+// mono) or raw 16 kHz mono 16-bit PCM.
+func decodeAudio(b64, format string) ([]byte, error) {
+	data, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return nil, newStatusError(400, "input_audio.data is not base64")
+	}
+	switch strings.ToLower(strings.TrimSpace(format)) {
+	case "wav", "":
+		pcm, err := wavToPCM(data)
+		if err != nil {
+			return nil, newStatusError(400, "Unreadable WAV audio: %v", err)
+		}
+		return pcm, nil
+	case "pcm16", "pcm", "linear16":
+		if len(data)%2 != 0 {
+			return nil, newStatusError(400, "PCM audio has an odd number of bytes")
+		}
+		return data, nil
+	default:
+		return nil, newStatusError(400, "Unsupported audio format %q; send wav or 16 kHz mono pcm16", format)
+	}
 }
 
 func validLanguage(tag string) bool {
@@ -145,7 +168,13 @@ func execute(method string, raw []byte) (any, error) {
 	j.trace = newTrace()
 	ctx, cancel := context.WithTimeout(context.Background(), transcribeTimeout(len(j.pcm)))
 	defer cancel()
-	text, account, err := transcribeWithAnyAccount(ctx, req.Callback, j)
+	var text string
+	var account account
+	if j.session != nil {
+		text, account, err = runSession(ctx, req.Callback, j)
+	} else {
+		text, account, err = transcribeWithAnyAccount(ctx, req.Callback, j)
+	}
 	if err != nil {
 		return nil, err
 	}
