@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -196,6 +197,8 @@ type fakeVoice struct {
 	language string
 	keyterms string
 	audio    int
+	// interim makes the server write down each piece of audio as it comes.
+	interim bool
 }
 
 func (v *fakeVoice) serve(t *testing.T) {
@@ -232,7 +235,11 @@ func (v *fakeVoice) serve(t *testing.T) {
 			if kind == websocket.BinaryMessage {
 				v.mu.Lock()
 				v.audio += len(msg)
+				interim := v.interim
 				v.mu.Unlock()
+				if interim {
+					_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"TranscriptText","data":"Ruf bitte"}`))
+				}
 				continue
 			}
 			if string(msg) == closeStream {
@@ -381,5 +388,97 @@ func TestStaticModel(t *testing.T) {
 	models := out.(pluginapi.ModelResponse).Models
 	if len(models) != 1 || models[0].ID != "claude-voice" {
 		t.Fatalf("models = %+v", models)
+	}
+}
+
+func TestVoiceSession(t *testing.T) {
+	configMu.Lock()
+	config = pluginConfig{Language: "de", Provider: "claude"}
+	configMu.Unlock()
+	t.Cleanup(func() { _ = configure(nil) })
+	h := newFakeHost(t)
+	h.add("alex", "claude", map[string]any{"access_token": "good", "prefix": "claude-alex"}, pluginapi.HostAuthFileEntry{})
+	v := &fakeVoice{interim: true}
+	v.serve(t)
+
+	piece := func(id string, seq int, final bool, samples int) (string, error) {
+		t.Helper()
+		extra := fmt.Sprintf(`"voice_session":{"id":%q,"seq":%d,"final":%t},`, id, seq, final)
+		var body []byte
+		if samples == 0 {
+			body = []byte(fmt.Sprintf(`{"model":"claude-voice",%s"messages":[{"role":"user","content":[]}]}`, extra))
+		} else {
+			body = request(t, "pcm16", make([]byte, samples*2), extra)
+		}
+		out, err := execute(pluginabi.MethodExecutorExecute, executorRequest(t, body, ""))
+		if err != nil {
+			return "", err
+		}
+		var c struct {
+			Choices []struct {
+				Message struct{ Content string }
+			}
+		}
+		if err := json.Unmarshal(out.(executorResponse).Payload, &c); err != nil || len(c.Choices) != 1 {
+			t.Fatalf("payload = %s, %v", out.(executorResponse).Payload, err)
+		}
+		return c.Choices[0].Message.Content, nil
+	}
+	status := func(err error) int {
+		var s *statusError
+		if errors.As(err, &s) {
+			return s.status
+		}
+		return 0
+	}
+
+	// Opened before anything is said, then fed as the user talks.
+	if text, err := piece("a", 0, false, 0); err != nil || text != "" {
+		t.Fatalf("open = %q, %v", text, err)
+	}
+	if _, err := piece("a", 1, false, 8000); err != nil {
+		t.Fatal(err)
+	}
+	// What was heard so far comes back while the user is still talking.
+	deadline := time.Now().Add(2 * time.Second)
+	text := ""
+	for text != "Ruf bitte" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		var err error
+		if text, err = piece("a", 1, false, 8000); err != nil { // a retry adds nothing
+			t.Fatal(err)
+		}
+	}
+	if text != "Ruf bitte" {
+		t.Fatalf("interim = %q", text)
+	}
+	if _, err := piece("a", 3, false, 8000); status(err) != 409 {
+		t.Fatalf("a piece out of order: %v", err)
+	}
+	text, err := piece("a", 2, true, 8000)
+	if err != nil || text != "Ruf bitte Alexander Dickbauer an. Danke." {
+		t.Fatalf("final = %q, %v", text, err)
+	}
+	v.mu.Lock()
+	audio := v.audio
+	v.mu.Unlock()
+	if audio != 2*8000*2 {
+		t.Fatalf("server got %d audio bytes, want the two pieces once each", audio)
+	}
+	// The session is over: more of it is unknown, so the client sends the utterance whole.
+	if _, err := piece("a", 3, false, 8000); status(err) != 409 {
+		t.Fatalf("after the end: %v", err)
+	}
+	if _, err := piece("never-opened", 5, false, 8000); status(err) != 409 {
+		t.Fatalf("an unknown session: %v", err)
+	}
+
+	// A session that goes quiet is closed.
+	if _, err := piece("b", 0, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	reapOnce(time.Now().Add(sessionIdle + time.Second))
+	if _, err := piece("b", 1, false, 8000); status(err) != 409 {
+		t.Fatalf("a quiet session is still open: %v", err)
 	}
 }
