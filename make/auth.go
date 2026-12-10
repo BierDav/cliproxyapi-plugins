@@ -341,6 +341,14 @@ func liveStorage(callback, id string, raw []byte, force bool) (storage, string, 
 	tokenMu.Lock()
 	defer tokenMu.Unlock()
 	if cached, ok := tokenCache[key]; ok && cached.RotatedAt >= s.RotatedAt {
+		// Make never tells an MCP sign-in who the user is, so the address can be
+		// set by hand on the credential (PATCH /v0/management/auth-files/fields).
+		// It reaches the plugin only in the host's copy; keep it on the newer
+		// cached copy, or the next rotation would write the file without it.
+		if s.Email != "" && cached.Email != s.Email {
+			cached.Email = s.Email
+			tokenCache[key] = cached
+		}
 		s = cached
 	}
 	if !force && s.AccessToken != "" && time.UnixMilli(s.AccessExpires).After(time.Now().Add(accessSkew)) {

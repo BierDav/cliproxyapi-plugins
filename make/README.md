@@ -45,10 +45,20 @@ overview shows and which labels the credential ("Make <organization>" without
 one). The address comes from the ID token in Make's token response when Make
 grants `openid email`. Otherwise the plugin tries `GET /api/v2/users/me`, the
 OpenID `userinfo` endpoint and the MCP server, at sign-in, at each refresh and,
-at most once an hour, when the auth-file page fetches quota. With the scopes
-signed in before December 2026, all of these fail (Make granted no `openid`),
-so such credentials need one new sign-in. A failed lookup is logged with each
-source's answer and the granted scopes, and sign-in or refresh goes on.
+at most once an hour, when the auth-file page fetches quota. A failed lookup is
+logged with each source's answer, the granted scopes and the MCP tool list, and
+sign-in or refresh goes on.
+
+As of December 2026 all of these fail, even for a new sign-in: Make's MCP
+sign-in grants no `openid`, its REST API refuses MCP tokens, and no MCP tool
+reads the current user or lists members. Set the address by hand instead; the
+plugin keeps it across token rotations:
+
+```sh
+curl -X PATCH https://<host>/v0/management/auth-files/fields \
+  -H "Authorization: Bearer <management key>" -H "Content-Type: application/json" \
+  -d '{"name":"make-<organization>-<user>.json","email":"user@example.com"}'
+```
 
 Make access tokens last five minutes. Refresh tokens last six months and rotate on
 every refresh, so each rotation is written back to the credential at once. Only the
