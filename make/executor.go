@@ -274,7 +274,7 @@ func (r runStatus) state() string {
 
 func runOnce(ctx context.Context, callback string, s storage, p prepared) (gatewayResult, error) {
 	inputs := map[string]any{"model": p.model.Native, "reasoning": p.reasoning, "system": p.system, "message": p.message}
-	raw, err := callTool(callback, s.AccessToken, "scenario_run", map[string]any{"scenarioId": s.ScenarioID, "inputs": inputs})
+	raw, err := startRun(callback, s, inputs)
 	if err != nil {
 		return gatewayResult{}, err
 	}
@@ -282,7 +282,7 @@ func runOnce(ctx context.Context, callback string, s storage, p prepared) (gatew
 	if json.Unmarshal(raw, &status) != nil {
 		return gatewayResult{}, newStatusError(502, "Invalid Make run response")
 	}
-	// scenario_run waits briefly; longer runs are polled by execution ID.
+	// Runs started without waiting, and long runs, are polled by execution ID.
 	deadline := time.Now().Add(runDeadline)
 	for !finished(status.state()) {
 		if status.ExecutionID == "" {
