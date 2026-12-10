@@ -88,8 +88,22 @@ func callTool(callback, accessToken, tool string, args any) (json.RawMessage, er
 	return decodeToolResult(tool, body)
 }
 
-// listTools returns the names of the MCP tools the access token may use.
-func listTools(callback, accessToken string) ([]string, error) {
+// mcpTool is an MCP tool the access token may use and its required arguments.
+type mcpTool struct {
+	Name     string
+	Required []string
+}
+
+// String names the tool with its required arguments, for logs.
+func (t mcpTool) String() string {
+	if len(t.Required) == 0 {
+		return t.Name
+	}
+	return t.Name + "(" + strings.Join(t.Required, ",") + ")"
+}
+
+// listTools returns the MCP tools the access token may use.
+func listTools(callback, accessToken string) ([]mcpTool, error) {
 	body, err := mcpCall(callback, accessToken, "tools/list", "tools/list", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -97,18 +111,21 @@ func listTools(callback, accessToken string) ([]string, error) {
 	var envelope struct {
 		Result *struct {
 			Tools []struct {
-				Name string `json:"name"`
+				Name        string `json:"name"`
+				InputSchema struct {
+					Required []string `json:"required"`
+				} `json:"inputSchema"`
 			} `json:"tools"`
 		} `json:"result"`
 	}
 	if json.Unmarshal(rpcPayload(body), &envelope) != nil || envelope.Result == nil {
 		return nil, newStatusError(502, "Invalid Make MCP tool list")
 	}
-	names := make([]string, 0, len(envelope.Result.Tools))
+	tools := make([]mcpTool, 0, len(envelope.Result.Tools))
 	for _, tool := range envelope.Result.Tools {
-		names = append(names, tool.Name)
+		tools = append(tools, mcpTool{Name: tool.Name, Required: tool.InputSchema.Required})
 	}
-	return names, nil
+	return tools, nil
 }
 
 // mcpCall sends one JSON-RPC request to Make's MCP server and returns the

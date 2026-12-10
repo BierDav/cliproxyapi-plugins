@@ -463,17 +463,22 @@ func mcpEmail(callback string, s storage) (string, string) {
 	if err != nil {
 		return "", "MCP tools/list: " + truncate(err.Error(), 160)
 	}
+	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
-		if !userTool(tool) {
+		names = append(names, tool.String())
+		if !userTool(tool.Name) || len(tool.Required) > 0 {
 			continue
 		}
-		if raw, err := callTool(callback, s.AccessToken, tool, map[string]any{}); err == nil {
+		if raw, err := callTool(callback, s.AccessToken, tool.Name, map[string]any{}); err == nil {
 			if email := findEmail(raw); email != "" {
 				return email, ""
 			}
 		}
 	}
-	return "", "MCP: no email in environment_get or a user tool; tools: " + truncate(strings.Join(tools, ","), 600)
+	// The whole list, with each tool's required arguments, shows whether a
+	// tool can name the signed-in user (for example a member list to match
+	// against user_id).
+	return "", "MCP: no email in environment_get or a user tool; tools: " + truncate(strings.Join(names, ","), 6000)
 }
 
 // userTool reports whether an MCP tool reads the current user, judged by the
