@@ -34,9 +34,9 @@ const (
 	// and its userinfo endpoint needs openid.
 	requiredScopes = "mcp:use apps:read scenarios:read scenarios:write scenarios:run connections:read connections:write " +
 		"hooks:read hooks:write datastores:read datastores:write udts:read udts:write teams:read organizations:read openid email"
-	// openIDConfigURL lists every scope Make supports. Sign-in asks for all of
-	// them, so a credential keeps working when the gateway starts using
-	// another Make feature, and user:read or profile can name the user.
+	// openIDConfigURL lists every scope Make supports. Sign-in asks for each
+	// read scope in it (see signInScopes), so user:read or profile can name
+	// the user and new read scopes are requested as Make adds them.
 	openIDConfigURL = "https://www.make.com/.well-known/openid-configuration"
 	// Make access tokens live five minutes; refresh tokens six months and
 	// rotate on every use.
@@ -607,8 +607,11 @@ func redirectURI(baseURL string) string {
 	return "http://localhost:8317/v0/management/oauth-callback"
 }
 
-// signInScopes is every scope Make advertises plus the ones the gateway
-// requires, falling back to knownScopes when the list cannot be read.
+// signInScopes is the scopes the gateway requires plus every read scope Make
+// advertises and the OpenID profile scopes, falling back to knownScopes when
+// the list cannot be read. Make's MCP sign-in answers SC403 "Access denied"
+// to some of its other write and use scopes (all scopes failed, all read
+// scopes worked, December 2026), so those are only requested when required.
 func signInScopes(callback string) string {
 	advertised := knownScopes
 	if response, err := httpCall(callback, "GET", openIDConfigURL, http.Header{"Accept": {"application/json"}}, nil); err == nil && response.StatusCode == 200 {
@@ -619,15 +622,29 @@ func signInScopes(callback string) string {
 			advertised = config.Scopes
 		}
 	}
+	required := map[string]bool{}
+	for _, scope := range strings.Fields(requiredScopes) {
+		required[scope] = true
+	}
 	seen := map[string]bool{}
 	var scopes []string
 	for _, scope := range append(strings.Fields(requiredScopes), advertised...) {
-		if validScope(scope) && !seen[scope] {
+		if validScope(scope) && !seen[scope] && (required[scope] || grantable(scope)) {
 			seen[scope] = true
 			scopes = append(scopes, scope)
 		}
 	}
 	return strings.Join(scopes, " ")
+}
+
+// grantable reports whether Make's MCP sign-in accepts an optional scope:
+// read scopes and OpenID's identity scopes.
+func grantable(scope string) bool {
+	switch scope {
+	case "openid", "email", "profile":
+		return true
+	}
+	return strings.HasSuffix(scope, ":read")
 }
 
 // validScope keeps a scope from Make's list to the characters scopes use.
