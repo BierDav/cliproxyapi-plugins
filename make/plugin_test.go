@@ -615,7 +615,7 @@ func TestLoginProvisionsGateway(t *testing.T) {
 	// The ID token carries the address; Make's REST API refuses MCP tokens.
 	f.email = ""
 	f.idEmail = "id@example.com"
-	f.scopes = []string{"mcp:use", "user:read", "future-feature:use", "Bad Scope", "profile"}
+	f.scopes = []string{"mcp:use", "user:read", "future-feature:read", "user:write", "organization-access", "Bad Scope", "profile"}
 	dir := t.TempDir()
 	configMu.Lock()
 	config = pluginConfig{PublicBaseURL: "https://ai.example.com"}
@@ -633,10 +633,11 @@ func TestLoginProvisionsGateway(t *testing.T) {
 		query.Get("code_challenge_method") != "S256" {
 		t.Fatalf("unexpected authorize URL %s", start.URL)
 	}
-	// Sign-in asks for every scope Make advertises, plus the ones the gateway
-	// needs even if Make stops listing them; malformed entries are dropped.
+	// Sign-in asks for every read scope Make advertises, plus the ones the
+	// gateway needs even if Make stops listing them. Optional write scopes
+	// (Make refuses some with SC403) and malformed entries are left out.
 	want := strings.Fields(requiredScopes)
-	want = append(want, "user:read", "future-feature:use", "profile")
+	want = append(want, "user:read", "future-feature:read", "profile")
 	if got := query.Get("scope"); got != strings.Join(want, " ") {
 		t.Fatalf("sign-in scopes %q, want %q", got, strings.Join(want, " "))
 	}
@@ -964,10 +965,19 @@ func TestRefreshScheduleFollowsRotation(t *testing.T) {
 func TestSignInScopesFallBackToKnownList(t *testing.T) {
 	newFakeMake(t)
 	scopes := strings.Fields(signInScopes("cb"))
-	for _, scope := range []string{"mcp:use", "openid", "email", "profile", "user:read", "ai-agents:write", "organizations:write"} {
+	for _, scope := range []string{"mcp:use", "scenarios:write", "openid", "email", "profile", "user:read", "audit-logs:read", "organizations:read"} {
 		if !slices.Contains(scopes, scope) {
 			t.Errorf("fallback scopes lack %s: %v", scope, scopes)
 		}
+	}
+	// This set signed in; adding the other write and use scopes got SC403.
+	for _, scope := range []string{"organization-access", "user:write", "organizations:write", "ai-agents:write", "toolbox:use"} {
+		if slices.Contains(scopes, scope) {
+			t.Errorf("fallback scopes request %s, which Make's MCP sign-in may refuse", scope)
+		}
+	}
+	if len(scopes) != 45 {
+		t.Errorf("fallback requests %d scopes, the tested set had 45: %v", len(scopes), scopes)
 	}
 	seen := map[string]bool{}
 	for _, scope := range scopes {
