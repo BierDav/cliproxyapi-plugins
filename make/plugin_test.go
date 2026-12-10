@@ -890,3 +890,57 @@ func TestRotationKeepsCooldownSwitch(t *testing.T) {
 		t.Fatalf("auth metadata must carry disable_cooling: %v", authData(credential(), "").Metadata)
 	}
 }
+
+func TestQuotaRecordsEmail(t *testing.T) {
+	f := newFakeMake(t)
+	f.provisioning()
+	f.tools["organization_get"] = func(map[string]any) (any, error) {
+		return map[string]any{"productName": "Pro", "centicreditsConsumed": "0", "license": map[string]any{"operations": 10000}}, nil
+	}
+	fetch := func() {
+		t.Helper()
+		if _, err := dispatch(pluginabi.MethodQuotaFetch, encode(map[string]any{"auth_id": "make-77-4242.json", "provider": "make", "storage_json": encode(credential()), "host_callback_id": "cb"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The auth-file page fetches quota; a credential without an address gets
+	// it saved, and the host's re-parse puts it in the metadata.
+	fetch()
+	saved := f.saved["make-77-4242.json"]
+	if saved.Email != "ada@example.com" || saved.RefreshToken != f.refresh {
+		t.Fatalf("quota must record the address on the newest credential: %+v", saved)
+	}
+	if auth := authData(saved, "make-77-4242.json"); auth.Metadata["email"] != "ada@example.com" {
+		t.Fatalf("metadata %+v", auth.Metadata)
+	}
+	fetch()
+	if f.meCalls != 1 {
+		t.Fatalf("a recorded address must not be looked up again: users/me called %d times", f.meCalls)
+	}
+
+	// A lookup that finds nothing is not repeated on every quota fetch.
+	f = newFakeMake(t)
+	f.tools["organization_get"] = func(map[string]any) (any, error) {
+		return map[string]any{"productName": "Pro", "centicreditsConsumed": "0", "license": map[string]any{"operations": 10000}}, nil
+	}
+	f.email = ""
+	fetch()
+	fetch()
+	if f.meCalls != 1 || len(f.logs) != 1 || f.saved["make-77-4242.json"].Email != "" {
+		t.Fatalf("failed lookup: users/me called %d times, logs %v", f.meCalls, f.logs)
+	}
+}
+
+func TestRefreshScheduleFollowsRotation(t *testing.T) {
+	// Every request rotates the token and rewrites the file, which the host
+	// parses again; the refresh must stay due twelve hours after the rotation.
+	s := credential()
+	s.RotatedAt = time.Now().Add(-13 * time.Hour).UnixMilli()
+	if next := authData(s, "").NextRefreshAfter; !next.Before(time.Now()) {
+		t.Fatalf("an idle credential must be due for refresh, next %v", next)
+	}
+	s.RotatedAt = time.Now().UnixMilli()
+	if next := authData(s, "").NextRefreshAfter; next.Sub(time.Now()) < refreshInterval-time.Minute {
+		t.Fatalf("a fresh rotation must push the refresh out, next %v", next)
+	}
+}
