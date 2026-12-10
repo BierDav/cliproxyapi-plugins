@@ -11,6 +11,7 @@ all of them are built on the shared framework:
 | [`make/`](make) | `cliproxyapi-make.so` | Make AI Agents |
 | [`gemini-free/`](gemini-free) | `cliproxyapi-gemini-free.so` | Gemini Developer API Free tier |
 | [`claude-voice/`](claude-voice) | `cliproxyapi-claude-voice.so` | Speech to text with Claude's dictation, on the host's Claude accounts |
+| [`github-actions/`](github-actions) | `cliproxyapi-github-actions.so` | GitHub personal access tokens for GitHub Actions, added from the dashboard |
 | [`framework/`](framework) | | shared plugin runtime |
 
 ## Framework
@@ -64,7 +65,7 @@ go build -mod=readonly -trimpath -buildmode=c-shared \
   -o cliproxyapi-make.so ./make
 ```
 
-The package paths are `./jetbrains`, `./make`, `./gemini-free` and `./claude-voice`. Install the library as
+The package paths are `./jetbrains`, `./make`, `./gemini-free`, `./claude-voice` and `./github-actions`. Install the library as
 `<plugins dir>/linux/<amd64-or-arm64>/cliproxyapi-<name>.so` and enable it in
 the host's `plugins.configs`, as each plugin's README describes.
 

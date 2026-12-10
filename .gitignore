@@ -9,4 +9,5 @@ __pycache__/
 /jetbrains/cliproxyapi-jetbrains
 /make/cliproxyapi-make
 /claude-voice/cliproxyapi-claude-voice
+/github-actions/cliproxyapi-github-actions
 /.cv-host/
