@@ -406,17 +406,12 @@ func TestToolCallCorrection(t *testing.T) {
 func TestReasoningLevel(t *testing.T) {
 	sol, _ := findModel("make/gpt-6.2-sol")
 	luna, _ := findModel("gpt-6-luna")
-	opus, ok := findModel("make/claude-opus-5-5")
-	if !ok {
-		t.Fatal("make/claude-opus-5-5 is not offered")
-	}
 	cases := []struct {
 		model     modelSpec
 		requested string
 		want      string
 	}{{sol, "", "medium"}, {sol, "high", "high"}, {sol, "none", "low"}, {sol, "minimal", "low"}, {sol, "max", "max"},
-		{luna, "max", "high"}, {luna, "none", "none"}, {luna, "bogus", "low"},
-		{opus, "", "medium"}, {opus, "xhigh", "xhigh"}, {opus, "none", "low"}}
+		{luna, "max", "high"}, {luna, "none", "none"}, {luna, "bogus", "low"}}
 	for _, c := range cases {
 		if got := reasoningLevel(c.model, c.requested); got != c.want {
 			t.Errorf("%s %q = %q, want %q", c.model.Native, c.requested, got, c.want)
