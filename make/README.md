@@ -105,8 +105,7 @@ Claude clients receive `ping` events while the run is in progress.
 
 Models are exposed as `make/<model>`, for example `make/gpt-6.1-sol`. Thinking
 budgets and `reasoning_effort` map to the nearest reasoning level the model supports.
-The plugin offers Make's OpenAI models and Claude Opus 5.5
-(`make/claude-opus-5-5`), which Make's AI Provider also serves.
+Make's AI Provider offers OpenAI models only.
 
 Small models (for example `make/gpt-6-luna`) sometimes call Make's built-in agent tools
 instead of following the text protocol. Such runs end with HTTP 422 and do not put
