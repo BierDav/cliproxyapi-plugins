@@ -26,12 +26,13 @@ Make's dynamic client registration for MCP, so no Make app or API key has to be
 created by hand. Make redirects the browser back to the host's
 `/v0/management/oauth-callback`, and the sign-in completes on its own.
 
-Sign-in asks for every scope Make lists in its OpenID configuration
-(`https://www.make.com/.well-known/openid-configuration`), plus the ones the
-gateway needs, so a credential keeps working when the gateway starts using
-another Make feature. When that list cannot be read, the plugin uses the list
-it ships with. Make can grant fewer scopes than requested; a failed address
-lookup logs the scopes the token carries.
+Sign-in asks for the scopes the gateway needs plus every read scope Make lists
+in its OpenID configuration (`https://www.make.com/.well-known/openid-configuration`)
+and `openid email profile`, so new read scopes are requested as Make adds them.
+When that list cannot be read, the plugin uses the list it ships with. Other
+write and use scopes are left out: Make's MCP sign-in answers some of them with
+`SC403 Access denied`. Make can grant fewer scopes than requested; a failed
+address lookup logs the scopes the token carries.
 
 After the token exchange the credential is saved first. Then the plugin creates
 one on-demand scenario, "CLIProxyAPI gateway (managed, do not edit)", in the
