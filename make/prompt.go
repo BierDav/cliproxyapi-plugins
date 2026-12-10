@@ -31,6 +31,7 @@ var models = []modelSpec{
 	{"gpt-5.6-sol", "GPT-5.6 Sol (Make)", []string{"none", "low", "medium", "high"}, "low", 400000, 128000},
 	{"gpt-5.6-terra", "GPT-5.6 Terra (Make)", []string{"none", "low", "medium", "high"}, "low", 400000, 128000},
 	{"gpt-5.6-luna", "GPT-5.6 Luna (Make)", []string{"none", "low", "medium", "high"}, "low", 400000, 128000},
+	{"claude-opus-5-5", "Claude Opus 5.5 (Make)", []string{"low", "medium", "high", "xhigh", "max"}, "medium", 1000000, 128000},
 }
 
 func modelInfos() []pluginapi.ModelInfo {
