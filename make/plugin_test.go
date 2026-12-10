@@ -45,6 +45,12 @@ type fakeMake struct {
 	idEmail string
 	// scopes is the scope list of Make's OpenID configuration; nil answers 404.
 	scopes []string
+	// toolArgs lists a tool's argument names in tools/list.
+	toolArgs map[string][]string
+	// restRun answers POST /api/v2/scenarios/{id}/run; nil refuses the
+	// token with 401 like Make's REST API does for MCP sign-ins.
+	restRun  func(body map[string]any) (int, any)
+	restURLs []string
 }
 
 func newFakeMake(t *testing.T) *fakeMake {
@@ -178,7 +184,11 @@ func (f *fakeMake) http(address string, headers map[string][]string, body []byte
 		if rpc.Method == "tools/list" {
 			var tools []map[string]any
 			for name := range f.tools {
-				tools = append(tools, map[string]any{"name": name})
+				properties := map[string]any{}
+				for _, arg := range f.toolArgs[name] {
+					properties[arg] = map[string]any{}
+				}
+				tools = append(tools, map[string]any{"name": name, "inputSchema": map[string]any{"type": "object", "properties": properties}})
 			}
 			return 200, []byte("event: message\ndata: " + string(encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"tools": tools}})) + "\n\n")
 		}
@@ -199,6 +209,19 @@ func (f *fakeMake) http(address string, headers map[string][]string, body []byte
 		}
 		// Make answers as a single SSE event.
 		return 200, []byte("event: message\ndata: " + string(encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"structuredContent": result, "content": []any{}}})) + "\n\n")
+	}
+	if strings.HasPrefix(address, "https://eu1.make.com/api/v2/scenarios/") && strings.HasSuffix(address, "/run") {
+		f.restURLs = append(f.restURLs, address)
+		if auth := headers["Authorization"]; len(auth) == 0 || !strings.HasPrefix(auth[0], "Bearer h.") {
+			return 401, []byte(`{"message":"no token"}`)
+		}
+		if f.restRun == nil {
+			return 401, []byte(`{"message":"Access denied","code":"SC401"}`)
+		}
+		var request map[string]any
+		_ = json.Unmarshal(body, &request)
+		status, reply := f.restRun(request)
+		return status, encode(reply)
 	}
 	return 404, []byte(`{}`)
 }
@@ -562,6 +585,95 @@ func TestLongRunIsPolled(t *testing.T) {
 	raw, failed := handleMethod(pluginabi.MethodExecutorExecute, executorPayload(false, "openai", `{"model":"x","messages":[{"role":"user","content":"hi"}]}`))
 	if failed || !strings.Contains(payloadOf(t, raw), `"content":"done"`) || polls != 3 {
 		t.Fatalf("polling failed after %d polls: %s", polls, raw)
+	}
+}
+
+// pollsTo answers scenario_execution_get for executionID with a finished run.
+func (f *fakeMake) pollsTo(executionID, text string) {
+	f.tools["scenario_execution_get"] = func(args map[string]any) (any, error) {
+		if args["executionId"] != executionID {
+			return nil, fmt.Errorf("wrong execution")
+		}
+		return map[string]any{"execution": map[string]any{"status": "success"}, "outputs": map[string]any{"response": text, "usage": "{}"}}, nil
+	}
+}
+
+const plainRequest = `{"model":"x","messages":[{"role":"user","content":"hi"}]}`
+
+func TestRunStartsWithoutWaitingWhenScenarioRunTakesResponsive(t *testing.T) {
+	f := newFakeMake(t)
+	pollInterval = time.Millisecond
+	f.toolArgs = map[string][]string{"scenario_run": {"scenarioId", "inputs", "responsive"}}
+	f.tools["scenario_run"] = func(args map[string]any) (any, error) {
+		if args["responsive"] != false {
+			return nil, fmt.Errorf("run waited")
+		}
+		return map[string]any{"executionId": "x1"}, nil
+	}
+	f.pollsTo("x1", "done")
+	for range 2 {
+		raw, failed := handleMethod(pluginabi.MethodExecutorExecute, executorPayload(false, "openai", plainRequest))
+		if failed || !strings.Contains(payloadOf(t, raw), `"content":"done"`) {
+			t.Fatalf("run without waiting failed: %s", raw)
+		}
+	}
+	if len(f.restURLs) != 0 || len(f.logs) != 1 || !strings.Contains(f.logs[0], "inputs,responsive,scenarioId") ||
+		!strings.Contains(f.logs[0], "scenario_run with responsive:false") {
+		t.Fatalf("REST calls %v, logs %v", f.restURLs, f.logs)
+	}
+}
+
+func TestRunStartsThroughRESTWithoutWaiting(t *testing.T) {
+	f := newFakeMake(t)
+	pollInterval = time.Millisecond
+	f.tools["scenario_run"] = func(map[string]any) (any, error) { return nil, fmt.Errorf("must not wait on scenario_run") }
+	var started map[string]any
+	f.restRun = func(body map[string]any) (int, any) {
+		started = body
+		return 200, map[string]any{"executionId": "r1"}
+	}
+	f.pollsTo("r1", "done")
+	raw, failed := handleMethod(pluginabi.MethodExecutorExecute, executorPayload(false, "openai", plainRequest))
+	if failed || !strings.Contains(payloadOf(t, raw), `"content":"done"`) {
+		t.Fatalf("REST run failed: %s", raw)
+	}
+	data, _ := started["data"].(map[string]any)
+	if started["responsive"] != false || data["model"] == nil || !strings.Contains(fmt.Sprint(data["message"]), "hi") ||
+		slices.Contains(f.toolCalls, "scenario_run") || len(f.restURLs) != 1 || f.restURLs[0] != "https://eu1.make.com/api/v2/scenarios/1001/run" {
+		t.Fatalf("started %v at %v, tools %v", started, f.restURLs, f.toolCalls)
+	}
+}
+
+func TestRefusedRESTStartsThroughScenarioRun(t *testing.T) {
+	f := newFakeMake(t)
+	f.reply("ok")
+	for range 2 {
+		raw, failed := handleMethod(pluginabi.MethodExecutorExecute, executorPayload(false, "openai", plainRequest))
+		if failed || !strings.Contains(payloadOf(t, raw), `"content":"ok"`) {
+			t.Fatalf("fallback failed: %s", raw)
+		}
+	}
+	// The refusal is remembered, so later runs skip the REST API.
+	refusals := 0
+	for _, line := range f.logs {
+		if strings.Contains(line, "REST API refused the token (HTTP 401 Access denied)") {
+			refusals++
+		}
+	}
+	if len(f.restURLs) != 1 || refusals != 1 || strings.Join(f.toolCalls, ",") != "scenario_run,scenario_run" {
+		t.Fatalf("REST calls %v, tools %v, logs %v", f.restURLs, f.toolCalls, f.logs)
+	}
+}
+
+func TestRESTServerErrorIsNotRetriedOverMCP(t *testing.T) {
+	f := newFakeMake(t)
+	f.reply("ok")
+	f.restRun = func(map[string]any) (int, any) { return 503, map[string]any{"message": "busy"} }
+	raw, failed := handleMethod(pluginabi.MethodExecutorExecute, executorPayload(false, "openai", plainRequest))
+	var envelope pluginabi.Envelope
+	_ = json.Unmarshal(raw, &envelope)
+	if !failed || envelope.Error.HTTPStatus != 502 || slices.Contains(f.toolCalls, "scenario_run") {
+		t.Fatalf("a REST 5xx may have started the run and must not run it again: %s, tools %v", raw, f.toolCalls)
 	}
 }
 

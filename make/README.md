@@ -79,8 +79,7 @@ exchange; expired ones are removed when another sign-in starts.
 ## How a request runs
 
 Make has no completion endpoint, so every request becomes one run of the gateway
-scenario through Make's MCP server (`scenario_run`, then polling
-`scenario_execution_get` for long runs, up to 30 minutes). The run is stateless:
+scenario, polled with `scenario_execution_get` for up to 30 minutes. The run is stateless:
 
 - The system prompt holds a fixed protocol description, the client's tool schemas
   and the client's system instructions. It is byte-identical across turns.
@@ -89,6 +88,17 @@ scenario through Make's MCP server (`scenario_run`, then polling
 Consecutive turns therefore share a long prefix, and Make's provider serves it from
 the prompt cache (`cache_read_input_tokens` / `cached_tokens` in the response usage).
 Make's agent memory, compaction and history are turned off.
+
+The plugin starts the run without waiting for it, so a long run (a large
+conversation at high reasoning) is polled instead of cut off. Make's MCP edge
+answers a waiting `scenario_run` with 504 after about 28 seconds, before the
+run's execution ID is known. The plugin therefore starts runs with
+`scenario_run` and `responsive: false` when the tool's schema has that argument,
+otherwise through Make's REST API (`POST /api/v2/scenarios/{id}/run`,
+`responsive: false`). If that API refuses the sign-in's token, the plugin falls back to
+a waiting `scenario_run`, and runs longer than about 28 seconds still fail.
+The plugin logs `scenario_run`'s arguments and a REST refusal once per
+process.
 
 Client tools are not registered in Make. The model requests them as
 `<tool_call name="…">{json}</tool_call>` text, and the plugin turns those blocks into

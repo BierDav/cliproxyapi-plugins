@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -88,10 +90,12 @@ func callTool(callback, accessToken, tool string, args any) (json.RawMessage, er
 	return decodeToolResult(tool, body)
 }
 
-// mcpTool is an MCP tool the access token may use and its required arguments.
+// mcpTool is an MCP tool the access token may use, its required arguments
+// and the names of all its arguments.
 type mcpTool struct {
-	Name     string
-	Required []string
+	Name       string
+	Required   []string
+	Properties []string
 }
 
 // String names the tool with its required arguments, for logs.
@@ -113,7 +117,8 @@ func listTools(callback, accessToken string) ([]mcpTool, error) {
 			Tools []struct {
 				Name        string `json:"name"`
 				InputSchema struct {
-					Required []string `json:"required"`
+					Required   []string                   `json:"required"`
+					Properties map[string]json.RawMessage `json:"properties"`
 				} `json:"inputSchema"`
 			} `json:"tools"`
 		} `json:"result"`
@@ -123,7 +128,8 @@ func listTools(callback, accessToken string) ([]mcpTool, error) {
 	}
 	tools := make([]mcpTool, 0, len(envelope.Result.Tools))
 	for _, tool := range envelope.Result.Tools {
-		tools = append(tools, mcpTool{Name: tool.Name, Required: tool.InputSchema.Required})
+		properties := slices.Sorted(maps.Keys(tool.InputSchema.Properties))
+		tools = append(tools, mcpTool{Name: tool.Name, Required: tool.InputSchema.Required, Properties: properties})
 	}
 	return tools, nil
 }

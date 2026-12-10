@@ -66,6 +66,7 @@ func shutdown() {
 	pausedMu.Lock()
 	clear(paused)
 	pausedMu.Unlock()
+	resetRunStart()
 }
 
 func encode(v any) []byte { b, _ := json.Marshal(v); return b }
