@@ -26,6 +26,13 @@ Make's dynamic client registration for MCP, so no Make app or API key has to be
 created by hand. Make redirects the browser back to the host's
 `/v0/management/oauth-callback`, and the sign-in completes on its own.
 
+Sign-in asks for every scope Make lists in its OpenID configuration
+(`https://www.make.com/.well-known/openid-configuration`), plus the ones the
+gateway needs, so a credential keeps working when the gateway starts using
+another Make feature. When that list cannot be read, the plugin uses the list
+it ships with. Make can grant fewer scopes than requested; a failed address
+lookup logs the scopes the token carries.
+
 After the token exchange the credential is saved first. Then the plugin creates
 one on-demand scenario, "CLIProxyAPI gateway (managed, do not edit)", in the
 organization's first team, using the built-in "Make's AI Provider" connection.
@@ -34,13 +41,13 @@ outdated gateway is re-created on the next refresh or request.
 
 The signed-in user's email address is stored as `email`, which the auth-file
 overview shows and which labels the credential ("Make <organization>" without
-one). Sign-in requests the `openid email` scopes, and the address comes from the
-ID token in Make's token response. Make's REST API refuses tokens from the MCP
-sign-in, so for credentials signed in before these scopes were requested, the
-plugin tries `GET /api/v2/users/me`, the OpenID `userinfo` endpoint and the MCP
-server at each refresh. Those fail today, so such credentials need one new
-sign-in to show an address. A failed lookup is logged with each source's answer,
-and sign-in or refresh goes on.
+one). The address comes from the ID token in Make's token response when Make
+grants `openid email`. Otherwise the plugin tries `GET /api/v2/users/me`, the
+OpenID `userinfo` endpoint and the MCP server, at sign-in, at each refresh and,
+at most once an hour, when the auth-file page fetches quota. With the scopes
+signed in before December 2026, all of these fail (Make granted no `openid`),
+so such credentials need one new sign-in. A failed lookup is logged with each
+source's answer and the granted scopes, and sign-in or refresh goes on.
 
 Make access tokens last five minutes. Refresh tokens last six months and rotate on
 every refresh, so each rotation is written back to the credential at once. Only the

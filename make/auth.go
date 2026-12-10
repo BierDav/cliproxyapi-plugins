@@ -26,13 +26,18 @@ const (
 	// Make's MCP authorization server allows dynamic client registration, so
 	// sign-in needs no manually approved OAuth client and no API key.
 	registerURL = "https://www.make.com/oauth/v2/register/mcp"
-	// Make's MCP tools check a "Build & Run" permission bundle: module_spec
-	// needs apps:read, and scenario_create additionally needs the hook, data
-	// store and data structure scopes even though the gateway uses none.
-	// "openid email" puts the user's address in the ID token: Make's REST API
-	// refuses MCP tokens, and its userinfo endpoint needs openid.
-	oauthScopes = "mcp:use apps:read scenarios:read scenarios:write scenarios:run connections:read connections:write " +
+	// requiredScopes are the scopes the gateway needs. Make's MCP tools check a
+	// "Build & Run" permission bundle: module_spec needs apps:read, and
+	// scenario_create additionally needs the hook, data store and data
+	// structure scopes even though the gateway uses none. "openid email" puts
+	// the user's address in the ID token: Make's REST API refuses MCP tokens,
+	// and its userinfo endpoint needs openid.
+	requiredScopes = "mcp:use apps:read scenarios:read scenarios:write scenarios:run connections:read connections:write " +
 		"hooks:read hooks:write datastores:read datastores:write udts:read udts:write teams:read organizations:read openid email"
+	// openIDConfigURL lists every scope Make supports. Sign-in asks for all of
+	// them, so a credential keeps working when the gateway starts using
+	// another Make feature, and user:read or profile can name the user.
+	openIDConfigURL = "https://www.make.com/.well-known/openid-configuration"
 	// Make access tokens live five minutes; refresh tokens six months and
 	// rotate on every use.
 	accessSkew      = 60 * time.Second
@@ -81,6 +86,24 @@ type loginSession struct {
 	AuthDir      string    `json:"auth_dir"`
 	Expires      time.Time `json:"expires"`
 }
+
+// knownScopes is Make's scope list as of December 2026, used when its
+// OpenID configuration cannot be read.
+var knownScopes = strings.Fields(
+	"ai-agents:read ai-agents:write analytics:read analytics:write api-tokens:read apps:read " +
+		"audit-logs:read connections:read connections:write credential-requests:read " +
+		"credential-requests:write custom-property-structures:read custom-property-structures:write " +
+		"datastores:read datastores:write devices:read devices:write dlqs:read dlqs:write email " +
+		"endpoints:read endpoints:run event-subscriptions:read event-subscriptions:write functions:read " +
+		"functions:write grid:read grid:write hitl:read hitl:write hooks:read hooks:write keys:read " +
+		"keys:write knowledge:read knowledge:write mcp:use mcp-vhosts:read mcp-vhosts:write " +
+		"notifications:read notifications:write openid organization-access organizations:read " +
+		"organizations:write organization-variables:read organization-variables:write portal:read " +
+		"private-spaces:read private-spaces:write profile scenarios:read scenarios:run scenarios-shared:read " +
+		"scenarios-shared:write scenarios:write sdk-apps:read sdk-apps:write speedboat-integrations:use " +
+		"task-mining:read task-mining:write teams:read teams:write team-variables:read team-variables:write " +
+		"templates:read templates:write toolbox:use udts:read udts:write user-preferences:read " +
+		"user-preferences:write user:read user:write ")
 
 var stateMu sync.Mutex
 var sessions = map[string]loginSession{}
@@ -178,6 +201,8 @@ type tokenClaims struct {
 	OrganizationID int64  `json:"organization_id"`
 	ZoneDomain     string `json:"zone_domain"`
 	Expires        int64  `json:"exp"`
+	// Scope is what Make granted, which can be less than sign-in asked for.
+	Scope string `json:"scope"`
 }
 
 func readClaims(token string) tokenClaims {
@@ -389,8 +414,12 @@ func fetchEmail(callback string, s storage) string {
 	}
 	failures = append(failures, failure)
 	// The host log shows the message, not its fields, so the details go in it.
-	host().Log(callback, "warn", fmt.Sprintf("Make user email lookup failed for organization %d (signing in again grants the openid scope that carries it): %s",
-		s.OrganizationID, strings.Join(failures, "; ")), nil)
+	granted := readClaims(s.AccessToken).Scope
+	if granted == "" {
+		granted = "not stated in the token"
+	}
+	host().Log(callback, "warn", fmt.Sprintf("Make user email lookup failed for organization %d (granted scopes: %s): %s",
+		s.OrganizationID, truncate(granted, 400), strings.Join(failures, "; ")), nil)
 	return ""
 }
 
@@ -578,10 +607,46 @@ func redirectURI(baseURL string) string {
 	return "http://localhost:8317/v0/management/oauth-callback"
 }
 
-func registerClient(callback, redirect string) (string, string, error) {
+// signInScopes is every scope Make advertises plus the ones the gateway
+// requires, falling back to knownScopes when the list cannot be read.
+func signInScopes(callback string) string {
+	advertised := knownScopes
+	if response, err := httpCall(callback, "GET", openIDConfigURL, http.Header{"Accept": {"application/json"}}, nil); err == nil && response.StatusCode == 200 {
+		var config struct {
+			Scopes []string `json:"scopes_supported"`
+		}
+		if json.Unmarshal(response.Body, &config) == nil && len(config.Scopes) > 0 {
+			advertised = config.Scopes
+		}
+	}
+	seen := map[string]bool{}
+	var scopes []string
+	for _, scope := range append(strings.Fields(requiredScopes), advertised...) {
+		if validScope(scope) && !seen[scope] {
+			seen[scope] = true
+			scopes = append(scopes, scope)
+		}
+	}
+	return strings.Join(scopes, " ")
+}
+
+// validScope keeps a scope from Make's list to the characters scopes use.
+func validScope(scope string) bool {
+	if scope == "" || len(scope) > 64 {
+		return false
+	}
+	for _, r := range scope {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == ':' || r == '-' || r == '_' || r == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+func registerClient(callback, redirect, scopes string) (string, string, error) {
 	body := map[string]any{"client_name": "CLIProxyAPI Make provider", "redirect_uris": []string{redirect},
 		"grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
-		"token_endpoint_auth_method": "client_secret_post", "scope": oauthScopes}
+		"token_endpoint_auth_method": "client_secret_post", "scope": scopes}
 	response, err := httpCall(callback, "POST", registerURL, oauthHeaders("application/json"), encode(body))
 	if err != nil {
 		return "", "", err
@@ -618,7 +683,8 @@ func sessionPath(dir, state string) string {
 
 func startLogin(r rpcRequest) (any, error) {
 	redirect := redirectURI(r.BaseURL)
-	clientID, clientSecret, err := registerClient(r.HostCallbackID, redirect)
+	scopes := signInScopes(r.HostCallbackID)
+	clientID, clientSecret, err := registerClient(r.HostCallbackID, redirect, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -648,7 +714,7 @@ func startLogin(r rpcRequest) (any, error) {
 	}
 	sessions[state] = session
 	stateMu.Unlock()
-	query := url.Values{"client_id": {clientID}, "response_type": {"code"}, "redirect_uri": {redirect}, "scope": {oauthScopes},
+	query := url.Values{"client_id": {clientID}, "response_type": {"code"}, "redirect_uri": {redirect}, "scope": {scopes},
 		"state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"}}
 	return pluginapi.AuthLoginStartResponse{Provider: providerKey, URL: authorizeURL + "?" + query.Encode(), State: state, ExpiresAt: session.Expires}, nil
 }
