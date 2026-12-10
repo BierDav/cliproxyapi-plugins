@@ -11,7 +11,7 @@ all of them are built on the shared framework:
 | [`make/`](make) | `cliproxyapi-make.so` | Make AI Agents |
 | [`gemini-free/`](gemini-free) | `cliproxyapi-gemini-free.so` | Gemini Developer API Free tier |
 | [`claude-voice/`](claude-voice) | `cliproxyapi-claude-voice.so` | Speech to text with Claude's dictation, on the host's Claude accounts |
-| [`github-actions/`](github-actions) | `cliproxyapi-github-actions.so` | GitHub personal access tokens for GitHub Actions, added from the dashboard |
+| [`github-actions/`](github-actions) | `cliproxyapi-github-actions.so` | GitHub personal access tokens for GitHub Actions, added from the dashboard, with each account's Actions minutes |
 | [`framework/`](framework) | | shared plugin runtime |
 
 ## Framework

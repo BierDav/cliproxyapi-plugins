@@ -54,6 +54,17 @@ removes the account. Every twelve hours the host refreshes the credential,
 which checks the token with GitHub again, so an expired or revoked token shows
 as a failed credential.
 
+## Usage
+
+The plugin is also the credentials' quota provider, so the dashboard shows
+each account's Actions minutes this month against its plan's included
+minutes (2,000 on Free, 3,000 on Pro), with the reset at the start of the
+next month (UTC). It counts the minutes as GitHub bills them: only private
+repositories use included minutes, a Windows minute counts twice and a macOS
+minute ten times. Once GitHub bills anything for Actions, the included
+minutes are used up and the amount shows as well. Reading the billing report
+needs the token's **Plan** (read) permission.
+
 ## Settings
 
 | Field | Default | Meaning |
