@@ -38,6 +38,8 @@ const (
 	accessSkew      = 60 * time.Second
 	refreshInterval = 12 * time.Hour
 	loginLifetime   = 10 * time.Minute
+	// emailRetry spaces out user address lookups that found nothing.
+	emailRetry = time.Hour
 )
 
 type storage struct {
@@ -89,6 +91,10 @@ var loginMu sync.Mutex
 var tokenMu sync.Mutex
 var tokenCache = map[string]storage{}
 
+// emailAttempts holds when each credential last looked its address up
+// without finding it. Guarded by tokenMu.
+var emailAttempts = map[string]time.Time{}
+
 func credentialName(s storage) string {
 	user := s.UserID
 	if user == "" {
@@ -134,7 +140,19 @@ func authData(s storage, id string) pluginapi.AuthData {
 	}
 	return pluginapi.AuthData{Provider: providerKey, ID: id, FileName: id, Label: label, StorageJSON: encode(persisted),
 		Metadata:   metadata,
-		Attributes: map[string]string{"auth_kind": "oauth"}, NextRefreshAfter: time.Now().Add(refreshInterval)}
+		Attributes: map[string]string{"auth_kind": "oauth"}, NextRefreshAfter: nextRefresh(s)}
+}
+
+// nextRefresh schedules the host's refresh twelve hours after the last token
+// rotation. The host parses the credential again on every file write, and
+// every request rotates the token and writes the file, so a time counted from
+// the parse would keep moving and the refresh (which records a missing address
+// and repairs the gateway) would never run.
+func nextRefresh(s storage) time.Time {
+	if s.RotatedAt <= 0 {
+		return time.Now().Add(refreshInterval)
+	}
+	return time.UnixMilli(s.RotatedAt).Add(refreshInterval)
 }
 
 func readStorage(raw []byte) (storage, error) {
@@ -497,6 +515,40 @@ func ensureEmail(callback, key string, s storage) storage {
 	}
 	tokenMu.Unlock()
 	return s
+}
+
+// recordEmail looks up a missing user address for a credential in use and
+// saves it, so the host's auth-file overview shows it without waiting for a
+// refresh. Lookups that find nothing are retried after emailRetry.
+func recordEmail(callback, key string, s storage) storage {
+	if s.Email != "" {
+		return s
+	}
+	tokenMu.Lock()
+	last, tried := emailAttempts[key]
+	tokenMu.Unlock()
+	if tried && time.Since(last) < emailRetry {
+		return s
+	}
+	email := fetchEmail(callback, s)
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	if email == "" {
+		emailAttempts[key] = time.Now()
+		return s
+	}
+	delete(emailAttempts, key)
+	cached, ok := tokenCache[key]
+	if !ok {
+		return s
+	}
+	cached.Email = email
+	cached.RotatedAt = time.Now().UnixMilli()
+	tokenCache[key] = cached
+	if persist(key, cached) != nil {
+		return s
+	}
+	return cached
 }
 
 func refreshCredential(callback, id string, raw []byte) (storage, error) {
