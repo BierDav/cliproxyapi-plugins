@@ -35,7 +35,7 @@ import (
 
 const providerKey = "github-actions"
 const pluginID = "cliproxyapi-" + providerKey
-const pluginVersion = "0.1.0"
+const pluginVersion = "0.2.0"
 
 // loginLifetime is how long a started sign-in waits for its token.
 const loginLifetime = 15 * time.Minute
@@ -445,7 +445,7 @@ func newPlugin() *framework.Plugin {
 				{Name: "token_expires_in", Type: pluginapi.ConfigFieldTypeString, Default: "366", Description: "Token lifetime in days (1 to 366), or none."},
 				{Name: "token_permissions", Type: pluginapi.ConfigFieldTypeString, Default: strings.Join(defaultPermissions, ","), Description: "Permissions prefilled in GitHub's token form, as name=read or name=write separated by commas."},
 			}},
-		Capabilities: framework.Capabilities{AuthProvider: true, ManagementAPI: true},
+		Capabilities: framework.Capabilities{AuthProvider: true, ManagementAPI: true, QuotaProvider: true},
 		Configure:    configure,
 		Shutdown: func() {
 			sessionsMu.Lock()
@@ -469,5 +469,9 @@ func newPlugin() *framework.Plugin {
 	p.Handle(pluginabi.MethodAuthLoginPoll, rpc(pollLogin))
 	p.Handle(pluginabi.MethodManagementRegister, registerManagement)
 	p.Handle(pluginabi.MethodManagementHandle, handleManagement)
+	p.Handle(pluginabi.MethodQuotaDescribe, func([]byte) (any, error) {
+		return pluginapi.QuotaDescribeResponse{SupportedProviders: []string{providerKey}, DisplayName: "GitHub Actions", SupportsReset: false}, nil
+	})
+	p.Handle(pluginabi.MethodQuotaFetch, quota)
 	return p
 }
