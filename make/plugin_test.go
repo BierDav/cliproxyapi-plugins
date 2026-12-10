@@ -987,3 +987,25 @@ func TestSignInScopesFallBackToKnownList(t *testing.T) {
 		seen[scope] = true
 	}
 }
+
+func TestManualEmailSurvivesRotation(t *testing.T) {
+	f := newFakeMake(t)
+	f.email = ""
+	if _, _, err := liveStorage("cb", "make-77-4242.json", encode(credential()), true); err != nil {
+		t.Fatal(err)
+	}
+	// The address is set from the dashboard: the host's copy carries it, the
+	// plugin's newer cached copy does not.
+	edited := credential()
+	edited.Email = "set@example.com"
+	s, _, err := liveStorage("cb", "make-77-4242.json", encode(edited), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Email != "set@example.com" || f.saved["make-77-4242.json"].Email != "set@example.com" || s.RefreshToken != f.refresh {
+		t.Fatalf("a hand-set address must survive the rotation: %+v saved %+v", s, f.saved["make-77-4242.json"])
+	}
+	if auth := authData(s, "make-77-4242.json"); auth.Metadata["email"] != "set@example.com" || auth.Label != "set@example.com" {
+		t.Fatalf("card must show the hand-set address: %q %+v", auth.Label, auth.Metadata)
+	}
+}
