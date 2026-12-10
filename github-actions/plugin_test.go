@@ -291,13 +291,13 @@ func TestConnectPage(t *testing.T) {
 	}
 }
 
-func TestRegistrationDeclaresAuthAndManagement(t *testing.T) {
+func TestRegistrationDeclaresAuthManagementAndQuota(t *testing.T) {
 	raw, _ := json.Marshal(plugin.Registration())
 	var reg struct {
 		Capabilities map[string]any `json:"capabilities"`
 	}
 	_ = json.Unmarshal(raw, &reg)
-	if reg.Capabilities["auth_provider"] != true || reg.Capabilities["management_api"] != true ||
+	if reg.Capabilities["auth_provider"] != true || reg.Capabilities["management_api"] != true || reg.Capabilities["quota_provider"] != true ||
 		reg.Capabilities["executor"] == true || reg.Capabilities["model_provider"] == true {
 		t.Fatalf("capabilities %v", reg.Capabilities)
 	}
