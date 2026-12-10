@@ -61,6 +61,7 @@ func shutdown() {
 	stateMu.Unlock()
 	tokenMu.Lock()
 	clear(tokenCache)
+	clear(emailAttempts)
 	tokenMu.Unlock()
 	pausedMu.Lock()
 	clear(paused)
