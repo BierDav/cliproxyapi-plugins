@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -42,6 +43,8 @@ type fakeMake struct {
 	userinfoEmail string
 	// idEmail, when set, is the address in the sign-in's ID token.
 	idEmail string
+	// scopes is the scope list of Make's OpenID configuration; nil answers 404.
+	scopes []string
 }
 
 func newFakeMake(t *testing.T) *fakeMake {
@@ -125,6 +128,11 @@ func (f *fakeMake) http(address string, headers map[string][]string, body []byte
 			return 403, []byte(`{"message":"Forbidden"}`)
 		}
 		return 200, encode(map[string]any{"authUser": map[string]any{"id": 4242, "name": "Ada", "email": f.email}})
+	case openIDConfigURL:
+		if f.scopes == nil {
+			return 404, []byte(`{}`)
+		}
+		return 200, encode(map[string]any{"issuer": "https://www.make.com", "scopes_supported": f.scopes})
 	case userinfoURL:
 		if f.userinfoEmail == "" {
 			return 401, []byte(`{"error":"invalid_token"}`)
@@ -607,6 +615,7 @@ func TestLoginProvisionsGateway(t *testing.T) {
 	// The ID token carries the address; Make's REST API refuses MCP tokens.
 	f.email = ""
 	f.idEmail = "id@example.com"
+	f.scopes = []string{"mcp:use", "user:read", "future-feature:use", "Bad Scope", "profile"}
 	dir := t.TempDir()
 	configMu.Lock()
 	config = pluginConfig{PublicBaseURL: "https://ai.example.com"}
@@ -621,8 +630,15 @@ func TestLoginProvisionsGateway(t *testing.T) {
 	authURL, _ := url.Parse(start.URL)
 	query := authURL.Query()
 	if query.Get("redirect_uri") != "https://ai.example.com/v0/management/oauth-callback" || query.Get("client_id") != "client-1" ||
-		query.Get("code_challenge_method") != "S256" || !strings.Contains(query.Get("scope"), "mcp:use") || !strings.HasSuffix(query.Get("scope"), " openid email") {
+		query.Get("code_challenge_method") != "S256" {
 		t.Fatalf("unexpected authorize URL %s", start.URL)
+	}
+	// Sign-in asks for every scope Make advertises, plus the ones the gateway
+	// needs even if Make stops listing them; malformed entries are dropped.
+	want := strings.Fields(requiredScopes)
+	want = append(want, "user:read", "future-feature:use", "profile")
+	if got := query.Get("scope"); got != strings.Join(want, " ") {
+		t.Fatalf("sign-in scopes %q, want %q", got, strings.Join(want, " "))
 	}
 	poll := encode(map[string]any{"State": start.State, "Host": map[string]any{"AuthDir": dir}, "host_callback_id": "cb"})
 	result, err = dispatch(pluginabi.MethodAuthLoginPoll, poll)
@@ -942,5 +958,22 @@ func TestRefreshScheduleFollowsRotation(t *testing.T) {
 	s.RotatedAt = time.Now().UnixMilli()
 	if next := authData(s, "").NextRefreshAfter; next.Sub(time.Now()) < refreshInterval-time.Minute {
 		t.Fatalf("a fresh rotation must push the refresh out, next %v", next)
+	}
+}
+
+func TestSignInScopesFallBackToKnownList(t *testing.T) {
+	newFakeMake(t)
+	scopes := strings.Fields(signInScopes("cb"))
+	for _, scope := range []string{"mcp:use", "openid", "email", "profile", "user:read", "ai-agents:write", "organizations:write"} {
+		if !slices.Contains(scopes, scope) {
+			t.Errorf("fallback scopes lack %s: %v", scope, scopes)
+		}
+	}
+	seen := map[string]bool{}
+	for _, scope := range scopes {
+		if seen[scope] {
+			t.Errorf("scope %s requested twice", scope)
+		}
+		seen[scope] = true
 	}
 }
