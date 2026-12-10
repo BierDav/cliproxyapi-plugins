@@ -26,10 +26,13 @@ func quota(raw []byte) (any, error) {
 		}
 		storageJSON = encode(r.Metadata)
 	}
-	s, _, err := liveStorage(r.Callback, r.AuthID, storageJSON, false)
+	s, key, err := liveStorage(r.Callback, r.AuthID, storageJSON, false)
 	if err != nil {
 		return nil, err
 	}
+	// The auth-file page asks for quota, so a credential without an address
+	// gets it here.
+	s = recordEmail(r.Callback, key, s)
 	result, err := callTool(r.Callback, s.AccessToken, "organization_get", map[string]any{"organizationId": s.OrganizationID})
 	if err != nil {
 		return nil, err
