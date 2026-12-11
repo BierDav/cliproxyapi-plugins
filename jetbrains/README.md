@@ -60,4 +60,8 @@ were checked against JetBrains' profile API and the public
 
 Only the management API can initiate sign-ins or read account quotas. Tokens
 and upstream error bodies are not included in plugin error messages. Provider
-HTTP 477 maps to 429 so the existing credential scheduler can fail over.
+HTTP 477, JetBrains' answer once an account's AI quota is used up, maps to a
+credential-wide 429: the host cools the whole credential down, for every
+model, until the quota's next monthly refill (read from the refill metadata,
+at most 32 days) and fails over to another account. Without a usable refill
+time the cooldown is 30 minutes. A plain 429 stays a short, per-model backoff.
