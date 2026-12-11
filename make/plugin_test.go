@@ -299,6 +299,12 @@ func TestRenderPromptKeepsCacheablePrefix(t *testing.T) {
 	if again != system2 {
 		t.Fatal("rendering is not deterministic")
 	}
+	// Make caches only the system prompt: the next turn's must extend it.
+	gateway1, _ := gatewayInputs(prepared{system: system1, message: message1, tools: tools})
+	gateway2, trailer := gatewayInputs(prepared{system: system2, message: message2, tools: tools})
+	if !strings.HasPrefix(gateway2, gateway1) || trailer != strings.TrimSpace(turnReminderTools) {
+		t.Fatalf("the gateway system prompt is not append-only:\n%s\n---\n%s", gateway1, gateway2)
+	}
 }
 
 func TestParseReply(t *testing.T) {
@@ -409,9 +415,15 @@ func TestToolCallCorrection(t *testing.T) {
 	if !strings.Contains(payload, `"usage":{"input_tokens":20,"output_tokens":20,"cache_read_input_tokens":180}`) {
 		t.Fatalf("usage of both runs must be reported: %s", payload)
 	}
-	first, second := f.runInputs[0]["message"].(string), f.runInputs[1]["message"].(string)
-	prefix := strings.TrimSuffix(first, turnReminderTools)
-	if f.runInputs[0]["system"] != f.runInputs[1]["system"] || !strings.HasPrefix(second, prefix) || !strings.HasSuffix(second, turnReminderTools) ||
+	// Make caches only the system prompt, so the transcript is its tail and
+	// the message is the fixed trailer.
+	first, second := f.runInputs[0]["system"].(string), f.runInputs[1]["system"].(string)
+	trailer := strings.TrimSpace(turnReminderTools)
+	if f.runInputs[0]["message"] != trailer || f.runInputs[1]["message"] != trailer {
+		t.Fatalf("the message must be only the trailer: %q", f.runInputs[0]["message"])
+	}
+	prefix := first
+	if !strings.Contains(first, transcriptHeading+"<user>") || !strings.HasPrefix(second, prefix) || strings.Contains(second, "End of transcript") ||
 		!strings.Contains(second[len(prefix):], "<assistant>\nChecking.\n<tool_call name=\"Read\">") || !strings.Contains(second, "tool_call block 1 (name \"Read\")") {
 		t.Fatalf("correction must extend the cached transcript:\n%s", second)
 	}
@@ -479,7 +491,7 @@ func TestExecuteClaudeToolCall(t *testing.T) {
 	}
 	inputs := f.runInputs[0]
 	if inputs["model"] != "gpt-6.2-sol" || inputs["reasoning"] != "high" || !strings.Contains(inputs["system"].(string), "## Read") ||
-		!strings.Contains(inputs["message"].(string), "<user>\nShow me a.txt\n</user>") {
+		!strings.Contains(inputs["system"].(string), "<user>\nShow me a.txt\n</user>") || inputs["message"] != strings.TrimSpace(turnReminderTools) {
 		t.Fatalf("unexpected gateway inputs %+v", inputs)
 	}
 	// The refresh rotated the refresh token, which must be persisted.
@@ -638,7 +650,7 @@ func TestRunStartsThroughRESTWithoutWaiting(t *testing.T) {
 		t.Fatalf("REST run failed: %s", raw)
 	}
 	data, _ := started["data"].(map[string]any)
-	if started["responsive"] != false || data["model"] == nil || !strings.Contains(fmt.Sprint(data["message"]), "hi") ||
+	if started["responsive"] != false || data["model"] == nil || !strings.Contains(fmt.Sprint(data["system"]), "<user>\nhi\n</user>") ||
 		slices.Contains(f.toolCalls, "scenario_run") || len(f.restURLs) != 1 || f.restURLs[0] != "https://eu1.make.com/api/v2/scenarios/1001/run" {
 		t.Fatalf("started %v at %v, tools %v", started, f.restURLs, f.toolCalls)
 	}
