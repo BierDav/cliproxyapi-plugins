@@ -298,7 +298,8 @@ func (r runStatus) state() string {
 }
 
 func runOnce(ctx context.Context, callback string, s storage, p prepared) (gatewayResult, error) {
-	inputs := map[string]any{"model": p.model.Native, "reasoning": p.reasoning, "system": p.system, "message": p.message}
+	system, message := gatewayInputs(p)
+	inputs := map[string]any{"model": p.model.Native, "reasoning": p.reasoning, "system": system, "message": message}
 	raw, err := startRun(callback, s, inputs)
 	if err != nil {
 		return gatewayResult{}, err

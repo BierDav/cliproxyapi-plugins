@@ -82,11 +82,15 @@ Make has no completion endpoint, so every request becomes one run of the gateway
 scenario, polled with `scenario_execution_get` for up to 30 minutes. The run is stateless:
 
 - The system prompt holds a fixed protocol description, the client's tool schemas
-  and the client's system instructions. It is byte-identical across turns.
-- The input message is the whole conversation rendered as an append-only transcript.
+  and the client's system instructions, followed by the whole conversation
+  rendered as an append-only transcript.
+- The input message is only a fixed instruction to write the next turn.
 
-Consecutive turns therefore share a long prefix, and Make's provider serves it from
-the prompt cache (`cache_read_input_tokens` / `cached_tokens` in the response usage).
+Make's AI Agent caches the system prompt but never the input message (something
+that changes on every run sits between them), so the transcript goes in the
+system prompt. Each turn's system prompt extends the previous one, and Make's
+provider serves that prefix from the prompt cache (`cache_read_input_tokens` /
+`cached_tokens` in the response usage).
 Make's agent memory, compaction and history are turned off.
 
 The plugin starts the run without waiting for it, so a long run (a large
