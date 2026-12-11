@@ -178,7 +178,7 @@ func execute(method string, raw []byte) (any, error) {
 	}
 	route, ok := catalog.Routes[req.Model]
 	if !ok {
-		return nil, &statusError{404, "unknown model"}
+		return nil, &statusError{status: 404, operation: "unknown model"}
 	}
 	stream := method == pluginabi.MethodExecutorExecuteStream
 	source := translator.FromString(req.SourceFormat)
@@ -200,7 +200,7 @@ func execute(method string, raw []byte) (any, error) {
 	if !stream {
 		response, err := checked(req.Callback, "model request", "POST", apiBase+path, apiHeaders(s.JWT), body)
 		if err != nil {
-			return nil, err
+			return nil, coolUntilRefill(req.Callback, s, err, time.Now())
 		}
 		if route.Family == "aggregate" {
 			response, err = aggregateResponse(response, req.Model)
@@ -228,11 +228,10 @@ func execute(method string, raw []byte) (any, error) {
 	}
 	if upstream.StatusCode < 200 || upstream.StatusCode >= 300 {
 		_ = host().CloseStream(context.Background(), upstream.ID)
-		status := upstream.StatusCode
-		if status == 477 {
-			status = 429
+		if upstream.StatusCode == 477 {
+			return nil, coolUntilRefill(req.Callback, s, &statusError{status: 429, operation: "model stream", exhausted: true}, time.Now())
 		}
-		return nil, &statusError{status, "model stream"}
+		return nil, &statusError{status: upstream.StatusCode, operation: "model stream"}
 	}
 	go pump(req, upstream.ID, source, target, translated, route.Family == "aggregate")
 	return map[string]any{"headers": http.Header{"Content-Type": {"text/event-stream"}, "Cache-Control": {"no-cache"}}}, nil
@@ -385,6 +384,28 @@ func parseRefill(raw []byte) string {
 		return ""
 	}
 	return time.UnixMilli(last.UnixMilli() + int64(period)).UTC().Format(time.RFC3339)
+}
+
+// coolUntilRefill gives a used-up quota (HTTP 477) the cooldown until the
+// account's next monthly refill, so the host keeps the credential out of
+// rotation until it can serve again instead of retrying it every few minutes
+// and spending a request's credential retries on it. Other errors, and a
+// refill time that is unknown or too close, keep exhaustedCooldown.
+func coolUntilRefill(callback string, s storage, err error, now time.Time) error {
+	var failure *statusError
+	if !errors.As(err, &failure) || !failure.exhausted {
+		return err
+	}
+	raw, refillErr := checked(callback, "quota refill read", "POST", apiBase+"/user/v5/quota/metadata/refill", apiHeaders(s.JWT), []byte("{}"))
+	if refillErr != nil {
+		return err
+	}
+	reset, parseErr := time.Parse(time.RFC3339, parseRefill(raw))
+	if parseErr != nil || !reset.After(now.Add(exhaustedCooldown)) {
+		return err
+	}
+	failure.coolFor = min(reset.Sub(now), maxExhaustedCooldown)
+	return err
 }
 
 func quotaNumber(value json.RawMessage) (float64, error) {
