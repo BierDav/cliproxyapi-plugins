@@ -957,6 +957,53 @@ func TestPausedOrganizationIsAQuotaLimit(t *testing.T) {
 	}
 }
 
+// A paused organization stays out of rotation until its credits reset. With
+// only pauseCooldown, the oldest paused credentials came back every half hour
+// and used up a request's credential retries under fill-first routing.
+func TestPausedOrganizationCoolsDownUntilCreditsReset(t *testing.T) {
+	f := newFakeMake(t)
+	reset := time.Now().Add(5 * 24 * time.Hour).UTC()
+	f.tools["organization_get"] = func(map[string]any) (any, error) {
+		return map[string]any{"productName": "Free", "centicreditsConsumed": "100000", "centicreditsExtra": "0", "nextReset": reset.Format("2006-01-02T15:04:05.000Z"),
+			"license": map[string]any{"operations": 1000}}, nil
+	}
+	f.tools["scenario_run"] = func(map[string]any) (any, error) {
+		return nil, fmt.Errorf("Nothing ran: the organization or team is paused until its operations or data-transfer limit is resolved.")
+	}
+	chat := `{"model":"x","messages":[{"role":"user","content":"hi"}]}`
+	for _, stream := range []bool{false, true} {
+		raw, failed := handleMethod(map[bool]string{false: pluginabi.MethodExecutorExecute, true: pluginabi.MethodExecutorExecuteStream}[stream], executorPayload(stream, "openai", chat))
+		var envelope pluginabi.Envelope
+		_ = json.Unmarshal(raw, &envelope)
+		if !failed || envelope.Error == nil || envelope.Error.Code != framework.CredentialQuotaCode {
+			t.Fatalf("a paused organization must cool the whole credential down: %s", raw)
+		}
+		// The held error from the first request keeps the same cooldown.
+		want := time.Until(reset)
+		got := time.Duration(envelope.Error.RetryAfterSeconds) * time.Second
+		if got < want-time.Minute || got > want+time.Minute {
+			t.Fatalf("cooldown %s, want about %s until the credits reset: %s", got, want, raw)
+		}
+	}
+}
+
+func TestPausedOrganizationWithPastResetUsesShortCooldown(t *testing.T) {
+	f := newFakeMake(t)
+	f.tools["organization_get"] = func(map[string]any) (any, error) {
+		return map[string]any{"productName": "Free", "centicreditsConsumed": "100000", "centicreditsExtra": "0", "nextReset": "2020-01-01T00:00:00.000Z",
+			"license": map[string]any{"operations": 1000}}, nil
+	}
+	f.tools["scenario_run"] = func(map[string]any) (any, error) {
+		return nil, fmt.Errorf("Nothing ran: the organization or team is paused until its operations or data-transfer limit is resolved.")
+	}
+	raw, _ := handleMethod(pluginabi.MethodExecutorExecute, executorPayload(false, "openai", `{"model":"x","messages":[{"role":"user","content":"hi"}]}`))
+	var envelope pluginabi.Envelope
+	_ = json.Unmarshal(raw, &envelope)
+	if envelope.Error == nil || envelope.Error.RetryAfterSeconds != int(pauseCooldown/time.Second) {
+		t.Fatalf("a past reset date must fall back to pauseCooldown: %s", raw)
+	}
+}
+
 func TestRateLimitIsNotAPause(t *testing.T) {
 	if after, scoped := (&mcpError{tool: "x", status: 429, message: "Too many requests"}).QuotaLimit(); after != 0 || scoped {
 		t.Fatalf("a plain rate limit must not cool the credential down for the pause: %d %v", after, scoped)

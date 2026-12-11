@@ -52,12 +52,21 @@ type mcpError struct {
 	tool    string
 	status  int
 	message string
+	// pausedFor, for a paused organization, is how long the host skips the
+	// credential: until the organization's credits reset, when Make reports
+	// that date. Zero means pauseCooldown.
+	pausedFor time.Duration
 }
 
 // pauseCooldown is how long the host skips a credential whose organization is
-// paused. The pause lasts until Make's monthly credits reset or more are
-// bought, so the host checks back now and then rather than on every request.
+// paused when Make does not say when its credits reset. The pause lasts until
+// that reset or until more credits are bought, so the host checks back now and
+// then rather than on every request.
 const pauseCooldown = 30 * time.Minute
+
+// maxPauseCooldown bounds the cooldown taken from the organization's reset
+// date, so a wrong date cannot take a credential out of rotation for good.
+const maxPauseCooldown = 32 * 24 * time.Hour
 
 // QuotaLimit tells the host that a paused organization is a limit on the
 // whole credential, so it cools the credential down for every model and moves
@@ -65,6 +74,9 @@ const pauseCooldown = 30 * time.Minute
 func (e *mcpError) QuotaLimit() (int, bool) {
 	if e.status != http.StatusTooManyRequests || !pausedMessage(e.message) {
 		return 0, false
+	}
+	if e.pausedFor > 0 {
+		return int(e.pausedFor / time.Second), true
 	}
 	return int(pauseCooldown / time.Second), true
 }
