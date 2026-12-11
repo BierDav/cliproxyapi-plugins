@@ -27,6 +27,19 @@ var pollInterval = 1500 * time.Millisecond
 // pingInterval keeps idle streaming clients from timing out while Make runs.
 var pingInterval = 15 * time.Second
 
+// streamGrace is how long a streamed request waits for its run before the
+// response opens. A paused organization or a refused token fails within about
+// a second. Reported before the stream opens, the host sees the status, cools
+// the credential down and retries the request on the next credential; once
+// the stream is open, a failure can only end it, the host records no
+// cooldown, and the client retries on the same (fill-first) credential.
+var streamGrace = 5 * time.Second
+
+type runOutcome struct {
+	result gatewayResult
+	err    error
+}
+
 type execution struct {
 	pluginapi.ExecutorRequest
 	StreamID string `json:"stream_id"`
@@ -102,11 +115,15 @@ func execute(method string, raw []byte) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A held pause needs no token: refreshing first only rotates the refresh
+	// token and rewrites the auth file of a credential that cannot run.
+	if stored, err := readStorage(req.StorageJSON); err == nil {
+		if err := pausedError(cacheKey(req.AuthID, stored)); err != nil {
+			return nil, err
+		}
+	}
 	s, key, err := liveStorage(req.Callback, req.AuthID, req.StorageJSON, false)
 	if err != nil {
-		return nil, err
-	}
-	if err := pausedError(key); err != nil {
 		return nil, err
 	}
 	if !req.Stream {
@@ -126,7 +143,24 @@ func execute(method string, raw []byte) (any, error) {
 	if req.StreamID == "" {
 		return nil, fmt.Errorf("Missing output stream")
 	}
-	go streamRun(req, key, s, p)
+	ctx, cancel := context.WithCancel(context.Background())
+	outcome := make(chan runOutcome, 1)
+	go func() {
+		result, err := complete(ctx, req.Callback, key, s, p)
+		outcome <- runOutcome{result, err}
+	}()
+	grace := time.NewTimer(streamGrace)
+	defer grace.Stop()
+	select {
+	case done := <-outcome:
+		if done.err != nil {
+			cancel()
+			return nil, done.err
+		}
+		outcome <- done
+	case <-grace.C:
+	}
+	go streamRun(req, p, outcome, cancel)
 	return map[string]any{"headers": http.Header{"Content-Type": {"text/event-stream"}, "Cache-Control": {"no-cache"}}}, nil
 }
 
@@ -151,9 +185,10 @@ func runGateway(ctx context.Context, callback, key string, s storage, p prepared
 }
 
 // pauseHold is how long requests for a credential whose Make organization is
-// paused fail without running the gateway. A streamed request learns about
-// the pause only after its response headers went out, so the host cannot see
-// the 429 there; the next requests report it before streaming.
+// paused fail without running the gateway. A streamed request whose run
+// outlasts streamGrace learns about a pause only after its response opened,
+// so the host cannot see the 429 there; the next requests report it before
+// streaming.
 const pauseHold = 10 * time.Minute
 
 var (
@@ -487,7 +522,10 @@ func streamChunks(id, model string, created int64, r chatResult) [][]byte {
 	return out
 }
 
-func streamRun(req execution, key string, s storage, p prepared) {
+// streamRun streams the run that execute started. Cancelling stops the run
+// when the client goes away.
+func streamRun(req execution, p prepared, outcome <-chan runOutcome, cancel context.CancelFunc) {
+	defer cancel()
 	failure := ""
 	defer func() {
 		host().CloseOutput(context.Background(), req.StreamID, failure)
@@ -516,8 +554,6 @@ func streamRun(req execution, key string, s storage, p prepared) {
 		"choices": []map[string]any{{"index": 0, "delta": map[string]any{"role": "assistant", "content": ""}, "finish_reason": nil}}})) {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	done := make(chan struct{})
 	pinger := make(chan struct{})
 	if p.source != translator.FormatClaude {
@@ -540,14 +576,14 @@ func streamRun(req execution, key string, s storage, p prepared) {
 			}
 		}()
 	}
-	result, err := complete(ctx, req.Callback, key, s, p)
+	run := <-outcome
 	close(done)
 	<-pinger
-	if err != nil {
-		failure = err.Error()
+	if run.err != nil {
+		failure = run.err.Error()
 		return
 	}
-	for _, chunk := range streamChunks(id, req.Model, created, buildResult(p, result)) {
+	for _, chunk := range streamChunks(id, req.Model, created, buildResult(p, run.result)) {
 		if !emit(chunk) {
 			return
 		}
