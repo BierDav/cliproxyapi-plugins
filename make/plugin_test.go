@@ -969,6 +969,56 @@ func TestPausedOrganizationIsAQuotaLimit(t *testing.T) {
 	}
 }
 
+// A stream whose first run finds the organization paused must fail before
+// its response opens: after that the host can neither cool the credential
+// down nor retry on the next one, and the client's retries land on the same
+// paused credential under fill-first routing.
+func TestStreamReportsAPauseBeforeOpening(t *testing.T) {
+	f := newFakeMake(t)
+	f.tools["scenario_run"] = func(map[string]any) (any, error) {
+		return nil, fmt.Errorf("Nothing ran: the organization or team is paused until its operations or data-transfer limit is resolved.")
+	}
+	raw, failed := handleMethod(pluginabi.MethodExecutorExecuteStream, executorPayload(true, "openai", `{"model":"x","messages":[{"role":"user","content":"hi"}]}`))
+	var envelope pluginabi.Envelope
+	_ = json.Unmarshal(raw, &envelope)
+	if !failed || envelope.Error == nil || envelope.Error.HTTPStatus != 429 || envelope.Error.Code != framework.CredentialQuotaCode {
+		t.Fatalf("a paused organization must fail the stream before it opens: %s", raw)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.emitted) != 0 {
+		t.Fatalf("nothing may be streamed before the failure: %q", joinFrames(f.emitted))
+	}
+}
+
+// A run that outlasts streamGrace opens the stream first, so clients see the
+// response start, and reports a later failure by closing it.
+func TestStreamOpensAfterGraceAndReportsLateFailure(t *testing.T) {
+	f := newFakeMake(t)
+	previous := streamGrace
+	streamGrace = 10 * time.Millisecond
+	t.Cleanup(func() { streamGrace = previous })
+	release := make(chan struct{})
+	f.tools["scenario_run"] = func(map[string]any) (any, error) {
+		<-release
+		return nil, fmt.Errorf("Make broke")
+	}
+	raw, failed := handleMethod(pluginabi.MethodExecutorExecuteStream, executorPayload(true, "openai", `{"model":"x","messages":[{"role":"user","content":"hi"}]}`))
+	if failed {
+		t.Fatalf("a run still going after the grace must open the stream: %s", raw)
+	}
+	// The fake holds its lock while a tool runs, so look at the stream after.
+	close(release)
+	if failure := <-f.closed; !strings.Contains(failure, "Make broke") {
+		t.Fatalf("late failure not reported on the stream: %q", failure)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !strings.Contains(string(joinFrames(f.emitted)), `"role":"assistant"`) {
+		t.Fatalf("the stream did not open before the failure: %q", joinFrames(f.emitted))
+	}
+}
+
 // A paused organization stays out of rotation until its credits reset. With
 // only pauseCooldown, the oldest paused credentials came back every half hour
 // and used up a request's credential retries under fill-first routing.
