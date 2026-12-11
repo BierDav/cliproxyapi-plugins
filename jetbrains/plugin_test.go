@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BierDav/cliproxyapi-plugins/framework"
 	"github.com/BierDav/cliproxyapi-plugins/framework/sse"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -676,6 +677,103 @@ func TestProviderErrorsKeepQuotaStatusAndHideBodies(t *testing.T) {
 	_, err := checked("", "model request", "POST", apiBase, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "429") || strings.Contains(err.Error(), "private-provider-body") {
 		t.Fatal(fmt.Sprint(err))
+	}
+}
+
+// exhaustedHost answers model discovery, refills with refill and every model
+// request (plain or streamed) with modelStatus.
+func exhaustedHost(t *testing.T, modelStatus int, refill string) *int {
+	refills := 0
+	hostCall = func(method string, payload any) (json.RawMessage, error) {
+		req, _ := payload.(map[string]any)
+		address, _ := req["url"].(string)
+		switch {
+		case method == pluginabi.MethodHostHTTPStreamClose:
+			return json.RawMessage(`{}`), nil
+		case method == pluginabi.MethodHostHTTPDoStream:
+			return encode(map[string]any{"status_code": modelStatus, "stream_id": "upstream"}), nil
+		case method != pluginabi.MethodHostHTTPDo:
+			t.Fatalf("unexpected callback %s", method)
+		case strings.HasSuffix(address, "/llm/profiles/v8"):
+			return encode(upstreamResponse{StatusCode: 200, Body: []byte(`{"profiles":[{"id":"anthropic-claude-4-6-sonnet"}]}`)}), nil
+		case address == apiBase+"/user/v5/quota/metadata/refill":
+			refills++
+			if refill == "" {
+				return encode(upstreamResponse{StatusCode: 500}), nil
+			}
+			return encode(upstreamResponse{StatusCode: 200, Body: []byte(refill)}), nil
+		}
+		return encode(upstreamResponse{StatusCode: modelStatus, Body: []byte("private-provider-body")}), nil
+	}
+	return &refills
+}
+
+func exhaustedEnvelope(t *testing.T, stream bool) pluginabi.Envelope {
+	method := pluginabi.MethodExecutorExecute
+	if stream {
+		method = pluginabi.MethodExecutorExecuteStream
+	}
+	payload := []byte(`{"model":"jetbrains/claude-sonnet-4-6","messages":[{"role":"user","content":"test"}],"max_tokens":32}`)
+	raw, failed := plugin.Call(method, encode(execution{StreamID: "client", ExecutorRequest: pluginapi.ExecutorRequest{AuthID: fileName("test@example.com"), Model: "jetbrains/claude-sonnet-4-6", SourceFormat: "claude", Payload: payload, OriginalRequest: payload, StorageJSON: encode(credential())}}))
+	var envelope pluginabi.Envelope
+	if err := json.Unmarshal(raw, &envelope); err != nil || !failed || envelope.Error == nil {
+		t.Fatalf("expected a failed envelope: %s", raw)
+	}
+	if strings.Contains(string(raw), "private-provider-body") {
+		t.Fatal("leaked provider body")
+	}
+	return envelope
+}
+
+// A used-up quota (HTTP 477) takes the whole credential out of rotation until
+// the monthly refill, rather than only the requested model for a short
+// backoff after which the host tries the empty account again.
+func TestExhaustedQuotaCoolsCredentialUntilRefill(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		setup(t)
+		next := time.Now().Add(9 * 24 * time.Hour)
+		refills := exhaustedHost(t, 477, fmt.Sprintf(`{"current":{"next":%d}}`, next.UnixMilli()))
+		envelope := exhaustedEnvelope(t, stream)
+		if envelope.Error.Code != framework.CredentialQuotaCode || envelope.Error.HTTPStatus != 429 || !envelope.Error.Retryable {
+			t.Fatalf("stream=%v: a used-up quota must cool the whole credential down: %#v", stream, envelope.Error)
+		}
+		got := time.Duration(envelope.Error.RetryAfterSeconds) * time.Second
+		if want := time.Until(next); got < want-time.Minute || got > want+time.Minute {
+			t.Fatalf("stream=%v: cooldown %s, want about %s until the refill", stream, got, want)
+		}
+		if *refills != 1 {
+			t.Fatalf("stream=%v: refill read %d times", stream, *refills)
+		}
+	}
+}
+
+func TestExhaustedQuotaWithoutRefillUsesShortCooldown(t *testing.T) {
+	for _, refill := range []string{"", `{"current":{"next":1577836800000}}`} {
+		setup(t)
+		exhaustedHost(t, 477, refill)
+		envelope := exhaustedEnvelope(t, false)
+		if envelope.Error.Code != framework.CredentialQuotaCode || envelope.Error.RetryAfterSeconds != int(exhaustedCooldown/time.Second) {
+			t.Fatalf("refill %q: an unknown or past refill must fall back to exhaustedCooldown: %#v", refill, envelope.Error)
+		}
+	}
+}
+
+func TestExhaustedQuotaCooldownIsBounded(t *testing.T) {
+	setup(t)
+	exhaustedHost(t, 477, fmt.Sprintf(`{"current":{"next":%d}}`, time.Now().Add(400*24*time.Hour).UnixMilli()))
+	if envelope := exhaustedEnvelope(t, false); envelope.Error.RetryAfterSeconds != int(maxExhaustedCooldown/time.Second) {
+		t.Fatalf("cooldown not bounded: %#v", envelope.Error)
+	}
+}
+
+// A plain rate limit is not a used-up quota: it stays a model-scoped 429
+// without a refill read.
+func TestRateLimitIsNotAnExhaustedQuota(t *testing.T) {
+	setup(t)
+	refills := exhaustedHost(t, 429, `{"current":{"next":1577836800000}}`)
+	envelope := exhaustedEnvelope(t, false)
+	if envelope.Error.Code == framework.CredentialQuotaCode || envelope.Error.RetryAfterSeconds != 0 || envelope.Error.HTTPStatus != 429 || *refills != 0 {
+		t.Fatalf("a rate limit must not cool the whole credential down: %#v (refills %d)", envelope.Error, *refills)
 	}
 }
 
