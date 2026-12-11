@@ -135,7 +135,7 @@ type chatTool struct {
 	} `json:"function"`
 }
 
-const protocolPrompt = `You are the language model behind a chat completion API. The user message you receive is not typed by a person: it is a transcript of the whole conversation so far, and your task is to write only the next assistant turn.
+const protocolPrompt = `You are the language model behind a chat completion API. You do not talk to a person directly: the whole conversation so far is the transcript at the end of this system prompt, under "# Transcript", and your task is to write only the next assistant turn. The user message only asks you to write it.
 
 Transcript format:
 - <user>...</user> is a user message and <assistant>...</assistant> is one of your earlier replies.
@@ -158,9 +158,10 @@ const turnReminder = "\n(End of transcript. Write the next assistant message now
 
 const turnReminderTools = "\n(End of transcript. Write the next assistant message now. Do not call any function: request client tools only with <tool_call name=\"...\"> text blocks.)"
 
-// renderPrompt turns a chat request into the agent's system prompt and input
-// message. Both are deterministic and the transcript only grows at its end,
-// so consecutive turns share a long cacheable prefix.
+// renderPrompt turns a chat request into the agent's instructions and the
+// transcript with its fixed trailer. Both are deterministic and the
+// transcript only grows at its end; gatewayInputs places them so consecutive
+// turns share a long cacheable prefix.
 func renderPrompt(req chatRequest) (string, string, map[string]bool) {
 	var system strings.Builder
 	system.WriteString(protocolPrompt)
@@ -344,4 +345,24 @@ func contentText(raw json.RawMessage) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// transcriptHeading separates the instructions from the transcript in the
+// agent's system prompt.
+const transcriptHeading = "\n\n# Transcript\n\n"
+
+// gatewayInputs gives the agent's system prompt and message. Make's AI Agent
+// caches the system prompt but never the message: something that changes on
+// every run sits between the two, so a transcript sent as the message was
+// billed in full on every turn and only the instructions (about 7k tokens)
+// came from the cache. The transcript therefore goes at the end of the system
+// prompt, where each turn extends the previous turn's prompt, and the message
+// is only the fixed trailer.
+func gatewayInputs(p prepared) (system, message string) {
+	trailer := turnReminder
+	if len(p.tools) > 0 {
+		trailer = turnReminderTools
+	}
+	transcript := strings.TrimSuffix(p.message, trailer)
+	return p.system + transcriptHeading + strings.TrimRight(transcript, "\n"), strings.TrimSpace(trailer)
 }
