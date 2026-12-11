@@ -146,7 +146,7 @@ func runGateway(ctx context.Context, callback, key string, s storage, p prepared
 		}
 		result, err = runOnce(ctx, callback, s, p)
 	}
-	notePaused(key, err)
+	notePaused(callback, key, s, err)
 	return result, err
 }
 
@@ -166,14 +166,39 @@ type pausedRun struct {
 	err   error
 }
 
-func notePaused(key string, err error) {
+func notePaused(callback, key string, s storage, err error) {
 	var failure *mcpError
 	if !errors.As(err, &failure) || failure.status != http.StatusTooManyRequests {
 		return
 	}
+	if pausedMessage(failure.message) {
+		failure.pausedFor = untilCreditsReset(callback, s, time.Now())
+	}
 	pausedMu.Lock()
 	paused[key] = pausedRun{until: time.Now().Add(pauseHold), err: err}
 	pausedMu.Unlock()
+}
+
+// untilCreditsReset is how long a paused organization stays paused: until its
+// monthly credits reset, as organization_get reports it. With a cooldown of
+// only pauseCooldown, every paused organization came back into rotation each
+// half hour, and under fill-first routing the oldest (paused) credentials
+// used up all of a request's credential retries before a working one was
+// tried. It returns 0, for pauseCooldown, when the date is unknown or past.
+func untilCreditsReset(callback string, s storage, now time.Time) time.Duration {
+	raw, err := callTool(callback, s.AccessToken, "organization_get", map[string]any{"organizationId": s.OrganizationID})
+	if err != nil {
+		return 0
+	}
+	usage, err := parseOrganizationUsage(raw)
+	if err != nil {
+		return 0
+	}
+	reset, err := time.Parse(time.RFC3339, usage.Reset)
+	if err != nil || !reset.After(now.Add(pauseCooldown)) {
+		return 0
+	}
+	return min(reset.Sub(now), maxPauseCooldown)
 }
 
 func pausedError(key string) error {
