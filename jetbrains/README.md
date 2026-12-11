@@ -65,3 +65,7 @@ credential-wide 429: the host cools the whole credential down, for every
 model, until the quota's next monthly refill (read from the refill metadata,
 at most 32 days) and fails over to another account. Without a usable refill
 time the cooldown is 30 minutes. A plain 429 stays a short, per-model backoff.
+Every credential the plugin hands the host carries `"disable_cooling": false`
+in its metadata, so this holds even when the host turns cooling off globally
+(`disable-cooling: true`); JetBrains credentials then also take the host's
+usual cooldowns for other failures, such as 401/403.
