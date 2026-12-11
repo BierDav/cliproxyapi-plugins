@@ -84,14 +84,47 @@ func encode(v any) []byte { b, _ := json.Marshal(v); return b }
 type statusError struct {
 	status    int
 	operation string
+	// exhausted marks JetBrains' HTTP 477, its answer once the account's AI
+	// quota is used up; status is then 429.
+	exhausted bool
+	// coolFor, for an exhausted quota, is how long the host skips the
+	// credential: until the quota refills, when JetBrains reports that time.
+	// Zero means exhaustedCooldown.
+	coolFor time.Duration
 }
 
 func (e *statusError) Error() string {
+	if e.exhausted {
+		return fmt.Sprintf("JetBrains %s failed: AI quota used up (HTTP %d)", e.operation, e.status)
+	}
 	return fmt.Sprintf("JetBrains %s failed (HTTP %d)", e.operation, e.status)
 }
 
 // StatusCode gives the error's HTTP status to the framework.
 func (e *statusError) StatusCode() int { return e.status }
+
+// exhaustedCooldown is how long the host skips a credential whose quota is
+// used up when JetBrains does not say when it refills. The quota stays empty
+// until the monthly refill or a top-up, so the host checks back now and then
+// rather than on every request.
+const exhaustedCooldown = 30 * time.Minute
+
+// maxExhaustedCooldown bounds the cooldown taken from the refill time, so a
+// wrong date cannot take a credential out of rotation for good.
+const maxExhaustedCooldown = 32 * 24 * time.Hour
+
+// QuotaLimit tells the host that a used-up quota is a limit on the whole
+// account, so it cools the credential down for every model and moves on to
+// another JetBrains credential instead of retrying this one.
+func (e *statusError) QuotaLimit() (int, bool) {
+	if !e.exhausted {
+		return 0, false
+	}
+	if e.coolFor > 0 {
+		return int(e.coolFor / time.Second), true
+	}
+	return int(exhaustedCooldown / time.Second), true
+}
 
 type rpcRequest struct {
 	AuthID         string
@@ -181,7 +214,7 @@ func newPlugin() *framework.Plugin {
 		return execute(pluginabi.MethodExecutorExecuteStream, raw)
 	})
 	p.Handle(pluginabi.MethodExecutorCountTokens, func([]byte) (any, error) {
-		return nil, &statusError{501, "token counting (use the provider's response usage)"}
+		return nil, &statusError{status: 501, operation: "token counting (use the provider's response usage)"}
 	})
 	p.Handle(pluginabi.MethodExecutorHTTPRequest, executorHTTP)
 	p.Handle(pluginabi.MethodQuotaDescribe, func([]byte) (any, error) {
@@ -283,10 +316,10 @@ func checked(callback, operation, method, address string, headers http.Header, b
 		return nil, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		status := response.StatusCode
-		if status == 477 {
-			status = 429
+		if response.StatusCode == 477 {
+			return nil, &statusError{status: 429, operation: operation, exhausted: true}
 		}
+		status := response.StatusCode
 		if operation == "OAuth exchange" || operation == "OAuth refresh" || operation == "OAuth audience exchange" {
 			var oauthError struct {
 				Code string `json:"error"`
@@ -298,7 +331,7 @@ func checked(callback, operation, method, address string, headers http.Header, b
 				operation += " (" + oauthError.Code + ")"
 			}
 		}
-		return nil, &statusError{status, operation}
+		return nil, &statusError{status: status, operation: operation}
 	}
 	return response.Body, nil
 }
@@ -910,7 +943,7 @@ func executorHTTP(raw []byte) (any, error) {
 		return nil, fmt.Errorf("Invalid HTTP request")
 	}
 	if r.URL != apiBase+"/user/v5/quota/get" || r.Method != "POST" {
-		return nil, &statusError{400, "unsupported management HTTP request"}
+		return nil, &statusError{status: 400, operation: "unsupported management HTTP request"}
 	}
 	s, err := liveStorage(r.Callback, r.AuthID, r.StorageJSON)
 	if err != nil {
