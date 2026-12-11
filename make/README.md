@@ -125,8 +125,11 @@ to the transcript, up to two times, reusing the cached prompt prefix. If the rep
 still does not decode, it is delivered with a note saying which tool calls were not
 run. Blocks quoted in Markdown code are prose and are left alone.
 
-Streaming responses are produced from the finished run:
-Claude clients receive `ping` events while the run is in progress.
+Streaming responses are produced from the finished run. A stream opens only
+after its run has gone five seconds without failing, so a paused organization
+or a refused token, which fail within about a second, still reach the host as
+an ordinary error it can retry on the next credential. Claude clients receive
+`ping` events while the run is in progress.
 
 Models are exposed as `make/<model>`, for example `make/gpt-6.1-sol`. Thinking
 budgets and `reasoning_effort` map to the nearest reasoning level the model supports.
@@ -148,11 +151,13 @@ text is passed on. Rate limits and exhausted credits map to 429; Make data error
 for a run map to 400 or 422; transport and other run failures map to 502.
 
 A paused organization or team (its operations or data-transfer limit is used up)
-maps to 429. A streamed request learns about the pause only after its headers
-are sent, so for ten minutes afterwards requests on that credential fail with
-the 429 before running. The 429 carries the `credential_quota` code and a
-30-minute retry-after, so the host cools the whole credential down and routes to
-the next Make credential instead of retrying the paused one. Credentials are
+maps to 429. A streamed request whose run fails only after its response
+opened cannot report it to the host, so for ten minutes afterwards requests on
+that credential fail with the 429 before running (and before refreshing the
+token). The 429 carries the `credential_quota` code and a retry-after until the
+organization's credits reset (from `organization_get`; 30 minutes when that
+date is unknown or past), so the host cools the whole credential down and
+routes to the next Make credential instead of retrying the paused one. Credentials are
 saved with `"disable_cooling": false`, which the host needs to apply that
 cooldown; the field survives the file rewrite on every refresh-token rotation. A refresh token or OAuth client that Make no longer
 knows maps to 401 with a request to sign in to Make again.
