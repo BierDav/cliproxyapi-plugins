@@ -265,8 +265,15 @@ func authData(s storage, id string) pluginapi.AuthData {
 	if next.Before(time.Now().Add(time.Minute)) {
 		next = time.Now().Add(time.Minute)
 	}
+	// disable_cooling is the host's per-credential cooldown switch, which
+	// overrides a host-wide routing.cooldown.disable-cooling. The host reads it
+	// from the metadata a plugin returns, not from the stored file. Left false,
+	// a used-up quota (credential_quota 429) actually takes the credential out
+	// of rotation until it refills; with cooling off the host records no
+	// cooldown and tries every empty account first on each new session.
 	return pluginapi.AuthData{Provider: "jetbrains", ID: id, FileName: id, Label: s.Email, StorageJSON: encode(s),
-		Metadata: map[string]any{"type": "jetbrains", "email": s.Email}, Attributes: map[string]string{"auth_kind": "oauth"}, NextRefreshAfter: next}
+		Metadata:   map[string]any{"type": "jetbrains", "email": s.Email, "disable_cooling": false},
+		Attributes: map[string]string{"auth_kind": "oauth"}, NextRefreshAfter: next}
 }
 func readStorage(raw []byte) (storage, error) {
 	var s storage
