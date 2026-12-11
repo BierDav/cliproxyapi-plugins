@@ -42,6 +42,22 @@ func credential() storage {
 	return storage{Type: "jetbrains", Email: "test@example.com", LicenseID: "test-license", RefreshToken: "private-refresh", IDToken: "private-id", IDExpires: time.Now().Add(time.Hour).UnixMilli(), JWT: "private-jwt", JWTExpires: time.Now().Add(time.Hour).UnixMilli()}
 }
 
+// The gateway turns cooling off host-wide, so a credential_quota 429 cools a
+// JetBrains credential down only when its metadata opts back in. Every path
+// that hands the host a credential (parse, refresh, sign-in) uses authData.
+func TestAuthMetadataOptsIntoCooling(t *testing.T) {
+	if value, ok := authData(credential(), "").Metadata["disable_cooling"]; !ok || value != false {
+		t.Fatalf("auth metadata must carry disable_cooling=false: %v", authData(credential(), "").Metadata)
+	}
+	parsed, err := dispatch(pluginabi.MethodAuthParse, encode(rpcRequest{RawJSON: encode(credential()), FileName: "jetbrains-test.json"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := parsed.(pluginapi.AuthParseResponse).Auth.Metadata["disable_cooling"]; !ok || value != false {
+		t.Fatalf("a parsed credential must opt into cooling: %#v", parsed)
+	}
+}
+
 func TestRegistrationBrandAndProviderIdentity(t *testing.T) {
 	var registered struct {
 		Metadata pluginapi.Metadata `json:"metadata"`
