@@ -63,8 +63,11 @@ type prepared struct {
 	translated []byte
 	system     string
 	message    string
-	reasoning  string
-	tools      map[string]bool
+	// cut is the transcript offset up to which gatewayInputs puts the
+	// transcript into the system prompt (see checkpoint).
+	cut       int
+	reasoning string
+	tools     map[string]bool
 }
 
 func prepare(req execution) (prepared, error) {
@@ -97,10 +100,18 @@ func prepare(req execution) (prepared, error) {
 	if len(chat.Messages) == 0 {
 		return p, newStatusError(400, "The request has no messages")
 	}
-	p.system, p.message, p.tools = renderPrompt(chat)
+	var starts []int
+	p.system, p.message, p.tools, starts = renderPrompt(chat)
 	if strings.TrimSpace(p.message) == "" {
 		return p, newStatusError(400, "The request has no conversation content")
 	}
+	// Tool-call corrections extend p.message past the transcript, so the
+	// checkpoint is fixed here and their retries keep the cached system prompt.
+	trailer := turnReminder
+	if len(p.tools) > 0 {
+		trailer = turnReminderTools
+	}
+	p.cut = checkpoint(len(strings.TrimSuffix(p.message, trailer)), starts)
 	p.reasoning = reasoningLevel(model, chat.ReasoningEffort)
 	return p, nil
 }

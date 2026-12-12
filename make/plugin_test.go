@@ -279,8 +279,8 @@ func TestRenderPromptKeepsCacheablePrefix(t *testing.T) {
 	second.Messages[2].ToolCalls[0].Function.Name = "Read"
 	second.Messages[2].ToolCalls[0].Function.Arguments = `{ "file_path": "a.txt" }`
 
-	system1, message1, tools := renderPrompt(first)
-	system2, message2, _ := renderPrompt(second)
+	system1, message1, tools, _ := renderPrompt(first)
+	system2, message2, _, starts := renderPrompt(second)
 	if system1 != system2 {
 		t.Fatal("system prompt changed between turns")
 	}
@@ -295,15 +295,69 @@ func TestRenderPromptKeepsCacheablePrefix(t *testing.T) {
 			t.Fatalf("transcript misses %q:\n%s", want, message2)
 		}
 	}
-	again, _, _ := renderPrompt(second)
+	again, _, _, _ := renderPrompt(second)
 	if again != system2 {
 		t.Fatal("rendering is not deterministic")
 	}
-	// Make caches only the system prompt: the next turn's must extend it.
-	gateway1, _ := gatewayInputs(prepared{system: system1, message: message1, tools: tools})
-	gateway2, trailer := gatewayInputs(prepared{system: system2, message: message2, tools: tools})
-	if !strings.HasPrefix(gateway2, gateway1) || trailer != strings.TrimSpace(turnReminderTools) {
-		t.Fatalf("the gateway system prompt is not append-only:\n%s\n---\n%s", gateway1, gateway2)
+	if len(starts) != 3 || starts[0] != 0 || !strings.HasPrefix(message2[starts[2]:], "<tool_result") {
+		t.Fatalf("message starts %v do not match the transcript:\n%s", starts, message2)
+	}
+	// Make reuses its cache only for an identical system prompt. A short
+	// transcript stays in the message, so both turns send the same one.
+	gateway1, tail1 := gatewayInputs(prepared{system: system1, message: message1, tools: tools})
+	gateway2, tail2 := gatewayInputs(prepared{system: system2, message: message2, tools: tools})
+	trailer := strings.TrimSpace(turnReminderTools)
+	if gateway1 != gateway2 || !strings.HasSuffix(gateway1, "(The transcript starts in the user message.)") ||
+		!strings.HasPrefix(tail1, "<user>\nRead a.txt") || !strings.HasSuffix(tail1, "\n"+trailer) ||
+		!strings.HasPrefix(tail2, strings.TrimSuffix(tail1, trailer)) || !strings.HasSuffix(tail2, "</tool_result>\n"+trailer) {
+		t.Fatalf("unexpected gateway inputs:\n%s\n---\n%s\n---\n%s", gateway1, tail1, tail2)
+	}
+}
+
+// A long session keeps sending the same system prompt for many turns: it
+// changes only when the transcript passes the next checkpoint, and the system
+// prompt and message together always carry the whole transcript.
+func TestCheckpointKeepsSystemPromptAcrossTurns(t *testing.T) {
+	var messages []chatMessage
+	messages = append(messages, chatMessage{Role: "system", Content: json.RawMessage(`"Be helpful."`)})
+	previousSystem, previousCut, changes := "", 0, 0
+	for turn := 0; turn < 200; turn++ {
+		text, _ := json.Marshal(fmt.Sprintf("Turn %d: %s", turn, strings.Repeat("x", 1000+37*(turn%50))))
+		messages = append(messages, chatMessage{Role: "user", Content: text}, chatMessage{Role: "assistant", Content: text})
+		system, message, tools, starts := renderPrompt(chatRequest{Messages: messages})
+		transcript := strings.TrimSuffix(message, turnReminder)
+		cut := checkpoint(len(transcript), starts)
+		gatewaySystem, gatewayMessage := gatewayInputs(prepared{system: system, message: message, tools: tools, cut: cut})
+		if cut != 0 && !strings.HasPrefix(transcript[cut:], "<user>") && !strings.HasPrefix(transcript[cut:], "<assistant>") {
+			t.Fatalf("turn %d: checkpoint %d is not at a message start", turn, cut)
+		}
+		if cut < previousCut || (cut == previousCut) != (gatewaySystem == previousSystem) && turn > 0 {
+			t.Fatalf("turn %d: checkpoint moved from %d to %d", turn, previousCut, cut)
+		}
+		if !strings.HasSuffix(gatewaySystem, strings.TrimRight(transcript[:cut], "\n")) ||
+			gatewayMessage != strings.TrimSpace(transcript[cut:])+"\n"+strings.TrimSpace(turnReminder) {
+			t.Fatalf("turn %d: the system prompt and message do not carry the whole transcript", turn)
+		}
+		if turn > 0 && gatewaySystem != previousSystem {
+			changes++
+		}
+		previousSystem, previousCut = gatewaySystem, cut
+	}
+	// The system prompt changes at most once per grid point (6 kB × n²) the
+	// transcript passes: 11 for its 0.8 MB, instead of on all 200 turns.
+	if changes == 0 || changes > 11 || previousCut < 600000 {
+		t.Fatalf("system prompt changed %d times, final checkpoint %d", changes, previousCut)
+	}
+}
+
+func TestCheckpoint(t *testing.T) {
+	starts := []int{0, 5000, 20000, 30000, 70000}
+	for _, c := range []struct{ length, want int }{
+		{0, 0}, {5999, 0}, {6000, 5000}, {23999, 5000}, {24000, 20000}, {53999, 20000}, {54000, 30000}, {99999, 70000},
+	} {
+		if got := checkpoint(c.length, starts); got != c.want {
+			t.Errorf("checkpoint(%d) = %d, want %d", c.length, got, c.want)
+		}
 	}
 }
 
@@ -415,17 +469,17 @@ func TestToolCallCorrection(t *testing.T) {
 	if !strings.Contains(payload, `"usage":{"input_tokens":20,"output_tokens":20,"cache_read_input_tokens":180}`) {
 		t.Fatalf("usage of both runs must be reported: %s", payload)
 	}
-	// Make caches only the system prompt, so the transcript is its tail and
-	// the message is the fixed trailer.
-	first, second := f.runInputs[0]["system"].(string), f.runInputs[1]["system"].(string)
-	trailer := strings.TrimSpace(turnReminderTools)
-	if f.runInputs[0]["message"] != trailer || f.runInputs[1]["message"] != trailer {
-		t.Fatalf("the message must be only the trailer: %q", f.runInputs[0]["message"])
+	// The correction run sends the same system prompt, which Make serves from
+	// its cache, and extends the transcript in the message.
+	if f.runInputs[0]["system"] != f.runInputs[1]["system"] {
+		t.Fatalf("correction changed the system prompt:\n%s", f.runInputs[1]["system"])
 	}
-	prefix := first
-	if !strings.Contains(first, transcriptHeading+"<user>") || !strings.HasPrefix(second, prefix) || strings.Contains(second, "End of transcript") ||
-		!strings.Contains(second[len(prefix):], "<assistant>\nChecking.\n<tool_call name=\"Read\">") || !strings.Contains(second, "tool_call block 1 (name \"Read\")") {
-		t.Fatalf("correction must extend the cached transcript:\n%s", second)
+	first, second := f.runInputs[0]["message"].(string), f.runInputs[1]["message"].(string)
+	trailer := strings.TrimSpace(turnReminderTools)
+	if !strings.HasPrefix(first, "<user>") || !strings.HasSuffix(first, "\n"+trailer) || !strings.HasSuffix(second, "\n"+trailer) ||
+		!strings.HasPrefix(second, strings.TrimSuffix(first, trailer)) || strings.Count(second, "End of transcript") != 1 ||
+		!strings.Contains(second, "<assistant>\nChecking.\n<tool_call name=\"Read\">") || !strings.Contains(second, "tool_call block 1 (name \"Read\")") {
+		t.Fatalf("correction must extend the transcript in the message:\n%s\n---\n%s", first, second)
 	}
 
 	// When corrections run out, the reply says why no tool ran.
@@ -491,7 +545,7 @@ func TestExecuteClaudeToolCall(t *testing.T) {
 	}
 	inputs := f.runInputs[0]
 	if inputs["model"] != "gpt-6.2-sol" || inputs["reasoning"] != "high" || !strings.Contains(inputs["system"].(string), "## Read") ||
-		!strings.Contains(inputs["system"].(string), "<user>\nShow me a.txt\n</user>") || inputs["message"] != strings.TrimSpace(turnReminderTools) {
+		inputs["message"] != "<user>\nShow me a.txt\n</user>\n"+strings.TrimSpace(turnReminderTools) {
 		t.Fatalf("unexpected gateway inputs %+v", inputs)
 	}
 	// The refresh rotated the refresh token, which must be persisted.
@@ -650,7 +704,7 @@ func TestRunStartsThroughRESTWithoutWaiting(t *testing.T) {
 		t.Fatalf("REST run failed: %s", raw)
 	}
 	data, _ := started["data"].(map[string]any)
-	if started["responsive"] != false || data["model"] == nil || !strings.Contains(fmt.Sprint(data["system"]), "<user>\nhi\n</user>") ||
+	if started["responsive"] != false || data["model"] == nil || !strings.HasPrefix(fmt.Sprint(data["message"]), "<user>\nhi\n</user>") ||
 		slices.Contains(f.toolCalls, "scenario_run") || len(f.restURLs) != 1 || f.restURLs[0] != "https://eu1.make.com/api/v2/scenarios/1001/run" {
 		t.Fatalf("started %v at %v, tools %v", started, f.restURLs, f.toolCalls)
 	}
