@@ -81,16 +81,24 @@ exchange; expired ones are removed when another sign-in starts.
 Make has no completion endpoint, so every request becomes one run of the gateway
 scenario, polled with `scenario_execution_get` for up to 30 minutes. The run is stateless:
 
+- The conversation is rendered as an append-only transcript.
 - The system prompt holds a fixed protocol description, the client's tool schemas
-  and the client's system instructions, followed by the whole conversation
-  rendered as an append-only transcript.
-- The input message is only a fixed instruction to write the next turn.
+  and the client's system instructions, followed by the transcript up to its
+  checkpoint.
+- The input message holds the rest of the transcript and a fixed instruction to
+  write the next turn.
 
-Make's AI Agent caches the system prompt but never the input message (something
-that changes on every run sits between them), so the transcript goes in the
-system prompt. Each turn's system prompt extends the previous one, and Make's
-provider serves that prefix from the prompt cache (`cache_read_input_tokens` /
-`cached_tokens` in the response usage).
+Make's AI Agent reuses its prompt cache only for a system prompt identical to an
+earlier one. A system prompt that merely extends an earlier one gets no cached
+tokens, and the input message is never cached. So the transcript is split at a
+checkpoint: the start of the last message at or before the largest 6 kB × n²
+that the transcript has reached (6, 24, 54, 96 kB, …). The checkpoint depends
+only on the transcript, so every turn sends the same system prompt, served from
+the cache (`cache_read_input_tokens` / `cached_tokens` in the response usage),
+until the transcript passes the next grid point. That turn is billed in full.
+The gap between checkpoints grows with the conversation, which keeps both the
+uncached tail and the number of full-price turns small. Tool-call correction
+runs keep the request's checkpoint.
 Make's agent memory, compaction and history are turned off.
 
 The plugin starts the run without waiting for it, so a long run (a large

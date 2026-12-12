@@ -135,7 +135,7 @@ type chatTool struct {
 	} `json:"function"`
 }
 
-const protocolPrompt = `You are the language model behind a chat completion API. You do not talk to a person directly: the whole conversation so far is the transcript at the end of this system prompt, under "# Transcript", and your task is to write only the next assistant turn. The user message only asks you to write it.
+const protocolPrompt = `You are the language model behind a chat completion API. You do not talk to a person directly: the whole conversation so far is the transcript, and your task is to write only the next assistant turn. The transcript starts at the end of this system prompt, under "# Transcript", and continues in the user message, which ends by asking you to write the next turn.
 
 Transcript format:
 - <user>...</user> is a user message and <assistant>...</assistant> is one of your earlier replies.
@@ -158,11 +158,11 @@ const turnReminder = "\n(End of transcript. Write the next assistant message now
 
 const turnReminderTools = "\n(End of transcript. Write the next assistant message now. Do not call any function: request client tools only with <tool_call name=\"...\"> text blocks.)"
 
-// renderPrompt turns a chat request into the agent's instructions and the
-// transcript with its fixed trailer. Both are deterministic and the
-// transcript only grows at its end; gatewayInputs places them so consecutive
-// turns share a long cacheable prefix.
-func renderPrompt(req chatRequest) (string, string, map[string]bool) {
+// renderPrompt turns a chat request into the agent's instructions, the
+// transcript with its fixed trailer, and the offset at which each transcript
+// message starts. All are deterministic and the transcript only grows at its
+// end; gatewayInputs splits it so consecutive turns share a cacheable prompt.
+func renderPrompt(req chatRequest) (string, string, map[string]bool, []int) {
 	var system strings.Builder
 	system.WriteString(protocolPrompt)
 	toolNames := map[string]bool{}
@@ -215,7 +215,9 @@ func renderPrompt(req chatRequest) (string, string, map[string]bool) {
 
 	toolNamesByID := map[string]string{}
 	var transcript strings.Builder
+	var starts []int
 	for _, message := range messages {
+		starts = append(starts, transcript.Len())
 		switch message.Role {
 		case "system", "developer":
 			fmt.Fprintf(&transcript, "<system>\n%s\n</system>\n", strings.TrimSpace(contentText(message.Content)))
@@ -251,7 +253,7 @@ func renderPrompt(req chatRequest) (string, string, map[string]bool) {
 	} else {
 		transcript.WriteString(turnReminder)
 	}
-	return system.String(), transcript.String(), toolNames
+	return system.String(), transcript.String(), toolNames, starts
 }
 
 func toolChoiceRule(raw json.RawMessage) string {
@@ -351,18 +353,51 @@ func contentText(raw json.RawMessage) string {
 // agent's system prompt.
 const transcriptHeading = "\n\n# Transcript\n\n"
 
+// checkpointUnit spaces the checkpoints: they sit at the transcript
+// message starting at or before checkpointUnit*n² bytes. The gap grows with
+// the transcript (about 70 kB at 200 kB, 190 kB at 1.5 MB), close to the
+// spacing that minimizes uncached input for a session that grows a few
+// thousand tokens a turn.
+const checkpointUnit = 6000
+
+// checkpoint gives the offset up to which the transcript goes into the
+// agent's system prompt: the start of the last message that begins at or
+// before the largest checkpointUnit*n² not past the transcript's length.
+// It depends only on the transcript, which grows at its end, so it stays put
+// from turn to turn until the transcript passes the next grid point, whichever
+// gateway or account serves the turn.
+func checkpoint(length int, starts []int) int {
+	n := 0
+	for checkpointUnit*(n+1)*(n+1) <= length {
+		n++
+	}
+	grid, cut := checkpointUnit*n*n, 0
+	for _, start := range starts {
+		if start > grid {
+			break
+		}
+		cut = start
+	}
+	return cut
+}
+
 // gatewayInputs gives the agent's system prompt and message. Make's AI Agent
-// caches the system prompt but never the message: something that changes on
-// every run sits between the two, so a transcript sent as the message was
-// billed in full on every turn and only the instructions (about 7k tokens)
-// came from the cache. The transcript therefore goes at the end of the system
-// prompt, where each turn extends the previous turn's prompt, and the message
-// is only the fixed trailer.
+// reuses its prompt cache only for a system prompt identical to an earlier
+// one: one that merely extends an earlier system prompt gets no cached tokens
+// at all, and the message is never cached. So the system prompt holds the
+// instructions and the transcript up to the checkpoint, which stays the same
+// for many turns, and the message holds the rest of the transcript and the
+// fixed trailer. When the checkpoint moves, that one turn is billed in full.
 func gatewayInputs(p prepared) (system, message string) {
 	trailer := turnReminder
 	if len(p.tools) > 0 {
 		trailer = turnReminderTools
 	}
 	transcript := strings.TrimSuffix(p.message, trailer)
-	return p.system + transcriptHeading + strings.TrimRight(transcript, "\n"), strings.TrimSpace(trailer)
+	cut := min(max(p.cut, 0), len(transcript))
+	system = p.system + transcriptHeading + strings.TrimRight(transcript[:cut], "\n")
+	if cut == 0 {
+		system += "(The transcript starts in the user message.)"
+	}
+	return system, strings.TrimSpace(transcript[cut:]) + "\n" + strings.TrimSpace(trailer)
 }
