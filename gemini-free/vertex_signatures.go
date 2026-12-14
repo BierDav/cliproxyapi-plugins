@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -94,22 +93,4 @@ func isVertexReplaySignature(signature string) bool {
 	}
 	return len(raw) > 5 && raw[0] == 0x01 ||
 		string(raw) == vertexMigratedSignature || string(raw) == vertexContextEngineeringMarker
-}
-
-func (p *providerPlugin) readVertexRejection(ctx context.Context, streamID string) []byte {
-	const maxErrorBytes = 8 << 10
-	var body []byte
-	for {
-		part, err := p.host.ReadStream(ctx, streamID)
-		if err != nil || part.Error != "" || len(body)+len(part.Payload) > maxErrorBytes {
-			return nil
-		}
-		body = append(body, part.Payload...)
-		if part.Done || json.Valid(body) {
-			return body
-		}
-		if len(part.Payload) == 0 {
-			return nil
-		}
-	}
 }

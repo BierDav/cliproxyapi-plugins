@@ -232,6 +232,8 @@ func (c credential) auth() pluginapi.AuthData {
 	raw, _ := json.Marshal(c)
 	filename := c.Project + ".json"
 	label, metadata := "Gemini Free · "+c.Email, map[string]any{"type": provider, "email": c.Email, "project_id": c.Project}
+	// Honor model cooldowns even when the gateway disables cooling globally.
+	metadata["disable_cooling"] = false
 	if c.Vertex != "" {
 		label = "Gemini Free + Vertex · " + c.Email
 		metadata["vertex_project"] = c.Vertex
