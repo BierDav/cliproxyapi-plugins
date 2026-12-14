@@ -108,3 +108,19 @@ Gemini, OpenAI Chat Completions and OpenAI Responses requests.
 Enrollment still checks each new key with `gemini-3.1-flash-lite`.
 The plugin checks billing at enrollment; keep billing unlinked on the project
 to continue using the Free tier.
+
+## HTTP 429 and cooldown
+
+The plugin enables cooldown for its credentials. If Google rejects a request
+before it streams any output, the gateway can try another eligible credential
+for that model. When Google supplies `Retry-After` or a structured retry delay,
+the plugin passes it to the gateway. Without a hint, the gateway applies its
+usual per-model backoff. The plugin also includes Google's quota metric and
+limit ID when it can identify them in the error details.
+
+Set `routing.retry.request-retry` above zero and allow enough time under
+`routing.retry.max-retry-interval` (in seconds) for the gateway to wait between
+retry rounds. For example, a 60-second allowance lets it wait through a
+one-minute cooldown if the client and reverse proxy can keep the request open.
+Vertex AI can still return 429 during shared-capacity contention. A fixed
+request rate cannot guarantee availability on shared capacity.

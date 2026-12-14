@@ -88,9 +88,10 @@ type operation struct {
 }
 
 type googleError struct {
-	status int
-	step   string
-	reason string
+	status            int
+	step              string
+	reason            string
+	retryAfterSeconds int
 }
 
 func (e *googleError) Error() string {
@@ -101,6 +102,8 @@ func (e *googleError) Error() string {
 }
 
 func (e *googleError) StatusCode() int { return e.status }
+
+func (e *googleError) QuotaLimit() (int, bool) { return e.retryAfterSeconds, false }
 
 func statusIs(err error, status int) bool {
 	var google *googleError
@@ -117,6 +120,9 @@ func decodeGoogleResponse(step string, res framework.HTTPResponse, err error, re
 		return failure(http.StatusBadGateway, "Could not contact Google to "+step)
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		if res.StatusCode == http.StatusTooManyRequests {
+			return googleRateLimit(step, res.Headers, res.Body, time.Now())
+		}
 		return &googleError{status: res.StatusCode, step: step, reason: safeReason(res.Body)}
 	}
 	if result != nil && json.Unmarshal(res.Body, result) != nil {

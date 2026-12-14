@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/BierDav/cliproxyapi-plugins/framework"
 	"github.com/BierDav/cliproxyapi-plugins/framework/sse"
@@ -135,7 +136,7 @@ func (p *providerPlugin) startStream(r rpc, source translator.Format, req framew
 	upstream, err := p.host.OpenStream(ctx, r.HostCallbackID, req)
 	// Retry only a rejection received before any response was sent to the client.
 	if vertex && err == nil && upstream.StatusCode == http.StatusBadRequest {
-		if repaired := repairVertexSignatures(req.Body, p.readVertexRejection(ctx, upstream.ID)); repaired != nil {
+		if repaired := repairVertexSignatures(req.Body, p.readGoogleRejection(ctx, upstream.ID)); repaired != nil {
 			_ = p.host.CloseStream(ctx, upstream.ID)
 			req.Body = repaired
 			upstream, err = p.host.OpenStream(ctx, r.HostCallbackID, req)
@@ -145,8 +146,12 @@ func (p *providerPlugin) startStream(r rpc, source translator.Format, req framew
 		return nil, failure(http.StatusBadGateway, "Could not open the Gemini Free stream")
 	}
 	if upstream.StatusCode < 200 || upstream.StatusCode >= 300 {
-		_ = p.host.CloseStream(ctx, upstream.ID)
-		return nil, &googleError{status: upstream.StatusCode, step: "stream Gemini Free output"}
+		defer p.host.CloseStream(ctx, upstream.ID)
+		const step = "stream Gemini Free output"
+		if upstream.StatusCode == http.StatusTooManyRequests {
+			return nil, googleRateLimit(step, upstream.Headers, p.readGoogleRejection(ctx, upstream.ID), time.Now())
+		}
+		return nil, &googleError{status: upstream.StatusCode, step: step}
 	}
 	go p.forwardStream(r, source, alias, upstream.ID, req.Body)
 	return map[string]any{"headers": http.Header{"Content-Type": {"text/event-stream"}}}, nil
