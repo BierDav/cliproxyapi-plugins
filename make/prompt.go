@@ -25,6 +25,7 @@ type modelSpec struct {
 var models = []modelSpec{
 	{"gpt-6.2-sol", "GPT-6.2 Sol (Make)", []string{"low", "medium", "high", "xhigh", "max"}, "medium", 1050000, 128000},
 	{"gpt-6.1-sol", "GPT-6.1 Sol (Make)", []string{"low", "medium", "high", "xhigh", "max"}, "medium", 1050000, 128000},
+	{"gpt-6.3-astra", "GPT-6.3 Astra (Make)", []string{"none", "low", "medium", "high"}, "low", 1050000, 128000},
 	{"gpt-6-astra", "GPT-6 Astra (Make)", []string{"none", "low", "medium", "high"}, "low", 1050000, 128000},
 	{"gpt-6-sol", "GPT-6 Sol (Make)", []string{"none", "low", "medium", "high"}, "low", 1050000, 128000},
 	{"gpt-6-luna", "GPT-6 Luna (Make)", []string{"none", "low", "medium", "high"}, "low", 1050000, 128000},
