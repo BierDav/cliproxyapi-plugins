@@ -326,7 +326,7 @@ func TestCheckpointKeepsSystemPromptAcrossTurns(t *testing.T) {
 		messages = append(messages, chatMessage{Role: "user", Content: text}, chatMessage{Role: "assistant", Content: text})
 		system, message, tools, starts := renderPrompt(chatRequest{Messages: messages})
 		transcript := strings.TrimSuffix(message, turnReminder)
-		cut := checkpoint(len(transcript), starts)
+		cut := checkpoint(len(system)+len(transcriptHeading), starts)
 		gatewaySystem, gatewayMessage := gatewayInputs(prepared{system: system, message: message, tools: tools, cut: cut})
 		if cut != 0 && !strings.HasPrefix(transcript[cut:], "<user>") && !strings.HasPrefix(transcript[cut:], "<assistant>") {
 			t.Fatalf("turn %d: checkpoint %d is not at a message start", turn, cut)
@@ -343,20 +343,31 @@ func TestCheckpointKeepsSystemPromptAcrossTurns(t *testing.T) {
 		}
 		previousSystem, previousCut = gatewaySystem, cut
 	}
-	// The system prompt changes at most once per grid point (6 kB × n²) the
-	// transcript passes: 11 for its 0.8 MB, instead of on all 200 turns.
-	if changes == 0 || changes > 11 || previousCut < 600000 {
+	// Reuse the prompt on at least 90% of turns while caching most of the transcript.
+	if changes == 0 || changes > 19 || previousCut < 600000 {
 		t.Fatalf("system prompt changed %d times, final checkpoint %d", changes, previousCut)
 	}
 }
 
 func TestCheckpoint(t *testing.T) {
-	starts := []int{0, 5000, 20000, 30000, 70000}
-	for _, c := range []struct{ length, want int }{
-		{0, 0}, {5999, 0}, {6000, 5000}, {23999, 5000}, {24000, 20000}, {53999, 20000}, {54000, 30000}, {99999, 70000},
+	for _, c := range []struct {
+		systemBytes int
+		starts      []int
+		want        int
+	}{
+		{1000, nil, 0},
+		{1000, []int{0}, 0},
+		{1000, []int{0, 4999}, 0},
+		{1000, []int{0, 5000}, 5000},
+		{1000, []int{0, 2500}, 0},
+		{1000, []int{0, 1200, 2500}, 2500},
+		{1001, []int{0, 1200, 2500}, 0},
+		// After a refresh both the message count and tail start over.
+		{1000, []int{0, 5000, 15000, 19999}, 5000},
+		{1000, []int{0, 5000, 15000, 20000}, 20000},
 	} {
-		if got := checkpoint(c.length, starts); got != c.want {
-			t.Errorf("checkpoint(%d) = %d, want %d", c.length, got, c.want)
+		if got := checkpoint(c.systemBytes, c.starts); got != c.want {
+			t.Errorf("checkpoint(%d, %v) = %d, want %d", c.systemBytes, c.starts, got, c.want)
 		}
 	}
 }
