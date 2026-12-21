@@ -354,30 +354,18 @@ func contentText(raw json.RawMessage) string {
 // agent's system prompt.
 const transcriptHeading = "\n\n# Transcript\n\n"
 
-// checkpointUnit spaces the checkpoints: they sit at the transcript
-// message starting at or before checkpointUnit*n² bytes. The gap grows with
-// the transcript (about 70 kB at 200 kB, 190 kB at 1.5 MB), close to the
-// spacing that minimizes uncached input for a session that grows a few
-// thousand tokens a turn.
-const checkpointUnit = 6000
-
-// checkpoint gives the offset up to which the transcript goes into the
-// agent's system prompt: the start of the last message that begins at or
-// before the largest checkpointUnit*n² not past the transcript's length.
-// It depends only on the transcript, which grows at its end, so it stays put
-// from turn to turn until the transcript passes the next grid point, whichever
-// gateway or account serves the turn.
-func checkpoint(length int, starts []int) int {
-	n := 0
-	for checkpointUnit*(n+1)*(n+1) <= length {
-		n++
-	}
-	grid, cut := checkpointUnit*n*n, 0
-	for _, start := range starts {
-		if start > grid {
-			break
+// checkpoint returns the transcript offset to include in the system prompt.
+// The tail costs input on every turn, while moving the cut costs a cache miss
+// on the whole prefix. Use message count as a proxy for turns and tail bytes
+// for tokens. The factor of five was chosen by replaying historical requests.
+// Only completed messages count, so growing the latest message cannot change
+// the cut and appending messages can only advance it.
+func checkpoint(systemBytes int, starts []int) int {
+	cut, last := 0, 0
+	for i, start := range starts {
+		if int64(start-cut)*int64(i-last) >= 5*int64(systemBytes+cut) {
+			cut, last = start, i
 		}
-		cut = start
 	}
 	return cut
 }
