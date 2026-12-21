@@ -107,11 +107,7 @@ func prepare(req execution) (prepared, error) {
 	}
 	// Tool-call corrections extend p.message past the transcript, so the
 	// checkpoint is fixed here and their retries keep the cached system prompt.
-	trailer := turnReminder
-	if len(p.tools) > 0 {
-		trailer = turnReminderTools
-	}
-	p.cut = checkpoint(len(strings.TrimSuffix(p.message, trailer)), starts)
+	p.cut = checkpoint(len(p.system)+len(transcriptHeading), starts)
 	p.reasoning = reasoningLevel(model, chat.ReasoningEffort)
 	return p, nil
 }

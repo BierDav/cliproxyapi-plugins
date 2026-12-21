@@ -90,15 +90,17 @@ scenario, polled with `scenario_execution_get` for up to 30 minutes. The run is 
 
 Make's AI Agent reuses its prompt cache only for a system prompt identical to an
 earlier one. A system prompt that merely extends an earlier one gets no cached
-tokens, and the input message is never cached. So the transcript is split at a
-checkpoint: the start of the last message at or before the largest 6 kB × n²
-that the transcript has reached (6, 24, 54, 96 kB, …). The checkpoint depends
-only on the transcript, so every turn sends the same system prompt, served from
-the cache (`cache_read_input_tokens` / `cached_tokens` in the response usage),
-until the transcript passes the next grid point. That turn is billed in full.
-The gap between checkpoints grows with the conversation, which keeps both the
-uncached tail and the number of full-price turns small. Tool-call correction
-runs keep the request's checkpoint.
+tokens, and the input message is never cached.
+
+The plugin walks message boundaries in order. It multiplies the bytes since the
+last checkpoint by the number of complete messages since then. When that product
+reaches five times the byte size of the current prefix, including the system
+instructions and transcript heading, the checkpoint advances. This balances the
+cost of repeatedly sending the uncached tail against paying full price for a new
+system prompt. The newest message stays in the input. Gateways compute the same
+split without shared state, and tool-call corrections keep the original checkpoint.
+Cache reads appear as `cache_read_input_tokens` or `cached_tokens` in response usage.
+
 Make's agent memory, compaction and history are turned off.
 
 The plugin starts the run without waiting for it, so a long run (a large
