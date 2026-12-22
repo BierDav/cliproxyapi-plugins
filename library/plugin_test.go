@@ -9,20 +9,13 @@ import (
 )
 
 func TestParseConfig(t *testing.T) {
-	cfg, err := parseConfig([]byte("download_dir: /data/lib\nmax_download_mb: 2\nmax_inline_mb: -1\nzlibrary_base_urls: ' https://a.example , https://b.example '\nzlibrary_email: me@example.com\nzlibrary_password: pw\n"))
+	// download_dir and the size limits of earlier versions are ignored.
+	cfg, err := parseConfig([]byte("download_dir: /data/lib\nmax_download_mb: 2\nzlibrary_base_urls: ' https://a.example , https://b.example '\nzlibrary_email: me@example.com\nzlibrary_password: pw\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DownloadDir != "/data/lib" || cfg.MaxDownloadBytes != 2<<20 || cfg.MaxInlineBytes != -1 ||
-		len(cfg.ZLibrary.BaseURLs) != 2 || cfg.ZLibrary.BaseURLs[1] != "https://b.example" || cfg.ZLibrary.Email != "me@example.com" {
+	if len(cfg.ZLibrary.BaseURLs) != 2 || cfg.ZLibrary.BaseURLs[1] != "https://b.example" || cfg.ZLibrary.Email != "me@example.com" {
 		t.Fatalf("cfg = %+v", cfg)
-	}
-	cfg, err = parseConfig(nil)
-	if err != nil || cfg.DownloadDir != defaultDownloadDir() || cfg.MaxDownloadBytes != 0 {
-		t.Fatalf("defaults = %+v, %v", cfg, err)
-	}
-	if _, err = parseConfig([]byte("max_download_mb: -1")); err == nil {
-		t.Fatal("accepted negative max_download_mb")
 	}
 }
 
@@ -36,7 +29,7 @@ func call(t *testing.T, method, request string) string {
 }
 
 func TestRegisterServesLibraryTools(t *testing.T) {
-	request, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("download_dir: " + t.TempDir())})
+	request, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("enabled: true")})
 	reg := call(t, "plugin.register", string(request))
 	if !strings.Contains(reg, `"mcp_servers":[{"name":"library"`) || !strings.Contains(reg, `"GitHubRepository"`) {
 		t.Fatalf("registration = %s", reg)

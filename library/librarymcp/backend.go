@@ -7,7 +7,6 @@ package librarymcp
 import (
 	"context"
 	"errors"
-	"io"
 )
 
 // ErrNotFound reports that a source has no item with the requested ID.
@@ -28,8 +27,8 @@ type Backend interface {
 	Search(ctx context.Context, q Query) (*SearchPage, error)
 	// Get returns the full metadata of one item.
 	Get(ctx context.Context, id string) (*Item, error)
-	// Open starts downloading the file of one item. The caller closes Body.
-	Open(ctx context.Context, id string) (*File, error)
+	// Locate finds the file of one item without downloading it.
+	Locate(ctx context.Context, id string) (*File, error)
 }
 
 // Query is a source-agnostic search request. Backends ignore filters they do
@@ -75,19 +74,14 @@ type Item struct {
 	Description string            `json:"description,omitempty" jsonschema:"plain-text description, only returned by library_get"`
 }
 
-// File is an open download stream.
+// File says where the file of an item is.
 type File struct {
-	Body io.ReadCloser
-	// Name is a suggested file name including extension. Empty lets the
-	// server derive one from the item metadata.
-	Name      string
-	MediaType string
-	// Size is the expected size in bytes, or -1 when unknown.
-	Size int64
-	// SHA256 and MD5 are expected lowercase hex digests when the source
-	// publishes them. The server verifies them after the download.
-	SHA256 string
-	MD5    string
+	// URL is where the gateway fetches the file from, with Headers.
+	URL     string
+	Headers map[string]string
+	// Item is the item's metadata. The server takes the file name, size and
+	// checksums (identifiers "sha256" and "md5") from it.
+	Item Item
 }
 
 // SourceInfo describes a configured source.

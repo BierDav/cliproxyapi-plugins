@@ -9,8 +9,6 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -23,7 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const pluginVersion = "0.1.0"
+const pluginVersion = "0.2.0"
 
 const serverName = "library"
 
@@ -41,49 +39,27 @@ func main() {}
 
 // pluginConfig mirrors plugins.configs.cliproxyapi-library.
 type pluginConfig struct {
-	DownloadDir      string
-	MaxDownloadBytes int64
-	MaxInlineBytes   int64
-	ZLibrary         zlibrary.Config
-}
-
-func defaultDownloadDir() string {
-	return filepath.Join(os.TempDir(), "cliproxyapi-library")
+	ZLibrary zlibrary.Config
 }
 
 func parseConfig(configYAML []byte) (pluginConfig, error) {
 	var doc struct {
-		DownloadDir   string  `yaml:"download_dir"`
-		MaxDownloadMB float64 `yaml:"max_download_mb"`
-		MaxInlineMB   float64 `yaml:"max_inline_mb"`
-		BaseURLs      string  `yaml:"zlibrary_base_urls"`
-		Email         string  `yaml:"zlibrary_email"`
-		Password      string  `yaml:"zlibrary_password"`
-		UserID        string  `yaml:"zlibrary_user_id"`
-		UserKey       string  `yaml:"zlibrary_user_key"`
+		BaseURLs string `yaml:"zlibrary_base_urls"`
+		Email    string `yaml:"zlibrary_email"`
+		Password string `yaml:"zlibrary_password"`
+		UserID   string `yaml:"zlibrary_user_id"`
+		UserKey  string `yaml:"zlibrary_user_key"`
 	}
 	if err := yaml.Unmarshal(configYAML, &doc); err != nil {
 		return pluginConfig{}, fmt.Errorf("invalid library configuration: %w", err)
 	}
-	if doc.MaxDownloadMB < 0 {
-		return pluginConfig{}, fmt.Errorf("library max_download_mb must not be negative")
-	}
 	cfg := pluginConfig{
-		DownloadDir:      strings.TrimSpace(doc.DownloadDir),
-		MaxDownloadBytes: int64(doc.MaxDownloadMB * (1 << 20)),
-		MaxInlineBytes:   int64(doc.MaxInlineMB * (1 << 20)),
 		ZLibrary: zlibrary.Config{
 			Email:    strings.TrimSpace(doc.Email),
 			Password: doc.Password,
 			UserID:   strings.TrimSpace(doc.UserID),
 			UserKey:  strings.TrimSpace(doc.UserKey),
 		},
-	}
-	if cfg.DownloadDir == "" {
-		cfg.DownloadDir = defaultDownloadDir()
-	}
-	if doc.MaxInlineMB < 0 {
-		cfg.MaxInlineBytes = -1
 	}
 	for _, u := range strings.Split(doc.BaseURLs, ",") {
 		if u = strings.TrimSpace(u); u != "" {
@@ -107,12 +83,7 @@ func configure(configYAML []byte) error {
 	if err != nil {
 		return err
 	}
-	srv, err := librarymcp.NewServer([]librarymcp.Source{{Name: "zlibrary", Backend: zl}}, librarymcp.Options{
-		DownloadDir:      cfg.DownloadDir,
-		MaxDownloadBytes: cfg.MaxDownloadBytes,
-		MaxInlineBytes:   cfg.MaxInlineBytes,
-		Version:          pluginVersion,
-	})
+	srv, err := librarymcp.NewServer([]librarymcp.Source{{Name: "zlibrary", Backend: zl}}, librarymcp.Options{Version: pluginVersion})
 	if err != nil {
 		return err
 	}
@@ -127,9 +98,6 @@ func newPlugin() *framework.Plugin {
 			Author:           "BierDav",
 			GitHubRepository: "https://github.com/BierDav/cliproxyapi-plugins",
 			ConfigFields: []pluginapi.ConfigField{
-				{Name: "download_dir", Type: pluginapi.ConfigFieldTypeString, Default: defaultDownloadDir(), Description: "Directory on the host that receives downloaded files."},
-				{Name: "max_download_mb", Type: pluginapi.ConfigFieldTypeNumber, Default: 512, Description: "Largest file one download may produce, in MiB."},
-				{Name: "max_inline_mb", Type: pluginapi.ConfigFieldTypeNumber, Default: 8, Description: "Largest file returned inside the tool result when the agent asks for it, in MiB. Negative disables inline results."},
 				{Name: "zlibrary_base_urls", Type: pluginapi.ConfigFieldTypeString, Default: strings.Join(zlibrary.DefaultBaseURLs, ","), Description: "Z-Library origins to try in order, separated by commas. The first that answers with its JSON API is used."},
 				{Name: "zlibrary_email", Type: pluginapi.ConfigFieldTypeString, Description: "Z-Library account email. Search works without an account; downloads need one."},
 				{Name: "zlibrary_password", Type: pluginapi.ConfigFieldTypeString, Description: "Z-Library account password."},

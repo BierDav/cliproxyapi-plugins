@@ -15,11 +15,6 @@ import (
 const (
 	defaultPageSize = 20
 	maxPageSize     = 50
-
-	// DefaultMaxDownloadBytes caps one download when Options leaves it unset.
-	DefaultMaxDownloadBytes int64 = 512 << 20
-	// DefaultMaxInlineBytes caps a download returned inline in the tool result.
-	DefaultMaxInlineBytes int64 = 8 << 20
 )
 
 // Source is a named backend.
@@ -30,23 +25,13 @@ type Source struct {
 
 // Options configures the server.
 type Options struct {
-	// DownloadDir receives downloaded files. It is created when missing.
-	DownloadDir string
-	// MaxDownloadBytes caps one download. Zero uses DefaultMaxDownloadBytes.
-	MaxDownloadBytes int64
-	// MaxInlineBytes caps a download returned inline. Zero uses
-	// DefaultMaxInlineBytes; a negative value disables inline results.
-	MaxInlineBytes int64
 	// Version is reported to clients. Empty uses "dev".
 	Version string
 }
 
 type server struct {
-	sources  []Source
-	byName   map[string]Backend
-	dir      string
-	maxBytes int64
-	maxInl   int64
+	sources []Source
+	byName  map[string]Backend
 }
 
 // NewServer returns an MCP server exposing the library tools for sources.
@@ -54,15 +39,9 @@ func NewServer(sources []Source, opts Options) (*mcp.Server, error) {
 	if len(sources) == 0 {
 		return nil, errors.New("librarymcp: no sources configured")
 	}
-	if strings.TrimSpace(opts.DownloadDir) == "" {
-		return nil, errors.New("librarymcp: download directory is required")
-	}
 	s := &server{
-		sources:  sources,
-		byName:   make(map[string]Backend, len(sources)),
-		dir:      opts.DownloadDir,
-		maxBytes: opts.MaxDownloadBytes,
-		maxInl:   opts.MaxInlineBytes,
+		sources: sources,
+		byName:  make(map[string]Backend, len(sources)),
 	}
 	for _, src := range sources {
 		if src.Name == "" || strings.Contains(src.Name, ":") {
@@ -76,18 +55,12 @@ func NewServer(sources []Source, opts Options) (*mcp.Server, error) {
 		}
 		s.byName[src.Name] = src.Backend
 	}
-	if s.maxBytes <= 0 {
-		s.maxBytes = DefaultMaxDownloadBytes
-	}
-	if s.maxInl == 0 {
-		s.maxInl = DefaultMaxInlineBytes
-	}
 	version := opts.Version
 	if version == "" {
 		version = "dev"
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "library", Title: "Library search and download", Version: version}, &mcp.ServerOptions{
-		Instructions: "Find documents with library_search, inspect one with library_get, and save its file with library_download. " +
+		Instructions: "Find documents with library_search, inspect one with library_get, and get a link to its file with library_download. " +
 			"Item IDs are opaque; always pass them back unchanged. library_sources lists the configured sources and their limits.",
 	})
 	s.register(srv)
@@ -128,10 +101,9 @@ func (s *server) register(srv *mcp.Server) {
 	}, s.getTool)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "library_download",
-		Description: "Download the file of one item into the server's download directory and return its local path, size and SHA-256. " +
-			"Checksums published by the source are verified. Existing files are never overwritten. " +
-			"Set inline to also return the file content in the result, for clients that cannot read the server's disk. " +
-			"Downloads may count against a daily limit of the source.",
+		Description: "Get a link that downloads the file of one item, of any size, and the curl command that saves it on your machine. " +
+			"The link needs no API key and works for an hour. The result does not contain the file. " +
+			"Checksums are returned when the source publishes them. Downloads may count against a daily limit of the source.",
 		InputSchema: schemaFor[DownloadInput](),
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false), IdempotentHint: false, OpenWorldHint: boolPtr(true)},
 	}, s.downloadTool)
