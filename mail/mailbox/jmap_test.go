@@ -58,6 +58,8 @@ type fakeJMAP struct {
 	vacation    map[string]any
 	submissions []fjSubmission
 	next        int
+	// refuseCreate makes Email/set refuse every create.
+	refuseCreate bool
 }
 
 func newFakeJMAP(t *testing.T) *fakeJMAP {
@@ -284,8 +286,12 @@ func (f *fakeJMAP) method(name string, args map[string]any, created map[string]s
 	case "Email/set":
 		resp := map[string]any{}
 		if create, ok := args["create"].(map[string]any); ok {
-			done := map[string]any{}
+			done, notCreated := map[string]any{}, map[string]any{}
 			for cid, obj := range create {
+				if f.refuseCreate {
+					notCreated[cid] = map[string]any{"type": "overQuota"}
+					continue
+				}
 				var e fjEmail
 				raw, _ := json.Marshal(obj)
 				_ = json.Unmarshal(raw, &e)
@@ -296,7 +302,7 @@ func (f *fakeJMAP) method(name string, args map[string]any, created map[string]s
 				created["#"+cid] = e.ID
 				done[cid] = map[string]any{"id": e.ID}
 			}
-			resp["created"] = done
+			resp["created"], resp["notCreated"] = done, notCreated
 		}
 		if update, ok := args["update"].(map[string]any); ok {
 			resp["updated"], resp["notUpdated"] = f.updateEmails(update)
@@ -547,6 +553,25 @@ func TestJMAPRead(t *testing.T) {
 	}
 	// IMAP has no threads.
 	e.fails("read_thread", map[string]any{"account": "uni", "thread_id": "x"}, "IMAP accounts don't support threads.")
+}
+
+// A draft update whose new message the server refuses keeps the original.
+func TestJMAPUpdateDraftKeepsOriginalWhenCreateFails(t *testing.T) {
+	e := newEnv(t)
+	f := newFakeJMAP(t)
+	e.useJMAP(f)
+	out := e.ok("create_draft", map[string]any{"account": "jm", "to": []string{"bob@example.org"}, "subject": "Draft", "body": "D1"})
+	draft := strings.TrimPrefix(out, "Draft created. Draft ID: ")
+	f.mu.Lock()
+	f.refuseCreate = true
+	f.mu.Unlock()
+	e.fails("update_draft", map[string]any{"account": "jm", "draft_id": draft, "to": []string{"bob@example.org"}, "subject": "Draft 2", "body": "D2"}, "overQuota")
+	f.mu.Lock()
+	_, exists := f.emails[draft]
+	f.mu.Unlock()
+	if !exists {
+		t.Fatal("the original draft was destroyed although its replacement was not created")
+	}
 }
 
 func TestJMAPSendAndDrafts(t *testing.T) {

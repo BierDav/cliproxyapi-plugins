@@ -188,6 +188,15 @@ type tool struct {
 
 func textOut(text string) []mcp.Content { return []mcp.Content{&mcp.TextContent{Text: text}} }
 
+// draftIDText is the draft ID for a tool result. A provider returns "" when
+// the draft was saved but its ID could not be found (IMAP without APPENDUID).
+func draftIDText(id string) string {
+	if id == "" {
+		return "unknown (the draft was saved; find its ID with list_drafts)"
+	}
+	return id
+}
+
 func (s *server) add(srv *mcp.Server, t tool) {
 	required := t.required
 	if required == nil {

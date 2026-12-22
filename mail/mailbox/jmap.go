@@ -870,11 +870,6 @@ func (j *jmapProvider) send(ctx context.Context, m outgoing) (string, error) {
 }
 
 func (j *jmapProvider) createDraft(ctx context.Context, m outgoing) (string, error) {
-	return j.storeDraft(ctx, m, "")
-}
-
-// storeDraft creates a draft and destroys replace, if set, in one request.
-func (j *jmapProvider) storeDraft(ctx context.Context, m outgoing, replace string) (string, error) {
 	acc, err := j.accountID(ctx)
 	if err != nil {
 		return "", err
@@ -891,11 +886,7 @@ func (j *jmapProvider) storeDraft(ctx context.Context, m outgoing, replace strin
 	if err != nil {
 		return "", err
 	}
-	args := map[string]any{"accountId": acc, "create": map[string]any{"draft0": email}}
-	if replace != "" {
-		args["destroy"] = []string{replace}
-	}
-	res, err := j.call(ctx, []any{"Email/set", args, "0"})
+	res, err := j.call(ctx, []any{"Email/set", map[string]any{"accountId": acc, "create": map[string]any{"draft0": email}}, "0"})
 	if err != nil {
 		return "", err
 	}
@@ -923,13 +914,26 @@ func (j *jmapProvider) replaceDraft(ctx context.Context, draftID string, m outgo
 	if _, err := j.checkDraft(ctx, draftID); err != nil {
 		return "", err
 	}
-	return j.storeDraft(ctx, m, draftID)
+	// Destroy the original only once the replacement exists: JMAP applies
+	// the create and destroy of one Email/set independently.
+	id, err := j.createDraft(ctx, m)
+	if err != nil {
+		return "", err
+	}
+	if err := j.destroyEmail(ctx, draftID); err != nil {
+		return "", fmt.Errorf("saved the new draft %s but could not delete draft %s: %w", id, draftID, err)
+	}
+	return id, nil
 }
 
 func (j *jmapProvider) deleteDraft(ctx context.Context, id string) error {
 	if _, err := j.checkDraft(ctx, id); err != nil {
 		return err
 	}
+	return j.destroyEmail(ctx, id)
+}
+
+func (j *jmapProvider) destroyEmail(ctx context.Context, id string) error {
 	acc, err := j.accountID(ctx)
 	if err != nil {
 		return err

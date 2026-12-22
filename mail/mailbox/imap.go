@@ -800,7 +800,7 @@ func (p *imapProvider) appendDraft(ctx context.Context, m outgoing) (string, err
 	criteria.Header.Add("Message-Id", messageID)
 	uids, err := c.UidSearch(criteria)
 	if err != nil || len(uids) == 0 {
-		return "draft-" + strconv.FormatInt(p.now().UnixMilli(), 10), nil
+		return "", nil // saved, but its id is unknown: see draftIDText
 	}
 	return imapID(drafts, slices.Max(uids)), nil
 }

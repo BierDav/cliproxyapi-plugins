@@ -228,7 +228,7 @@ var tools = []tool{
 				if err != nil {
 					return nil, err
 				}
-				return textOut(fmt.Sprintf("Account %q is configured drafts-only, so nothing was sent. Draft created for the user to review and send from their mail client. Draft ID: %s", in.Account, id)), nil
+				return textOut(fmt.Sprintf("Account %q is configured drafts-only, so nothing was sent. Draft created for the user to review and send from their mail client. Draft ID: %s", in.Account, draftIDText(id))), nil
 			}
 			id, err := p.send(ctx, m)
 			if err != nil {
@@ -284,7 +284,7 @@ var tools = []tool{
 				if err != nil {
 					return nil, err
 				}
-				return textOut(fmt.Sprintf("Account %q is configured drafts-only, so nothing was sent. Reply draft created for the user to review and send from their mail client. Draft ID: %s", in.Account, id)), nil
+				return textOut(fmt.Sprintf("Account %q is configured drafts-only, so nothing was sent. Reply draft created for the user to review and send from their mail client. Draft ID: %s", in.Account, draftIDText(id))), nil
 			}
 			id, err := p.send(ctx, m)
 			if err != nil {
@@ -327,7 +327,7 @@ var tools = []tool{
 				if err != nil {
 					return nil, err
 				}
-				return textOut(fmt.Sprintf("Account %q is configured drafts-only, so nothing was sent. Forward draft created for the user to review and send from their mail client. Draft ID: %s", in.Account, id)), nil
+				return textOut(fmt.Sprintf("Account %q is configured drafts-only, so nothing was sent. Forward draft created for the user to review and send from their mail client. Draft ID: %s", in.Account, draftIDText(id))), nil
 			}
 			id, err := p.send(ctx, m)
 			if err != nil {
@@ -368,7 +368,7 @@ var tools = []tool{
 			if err != nil {
 				return nil, err
 			}
-			return textOut("Draft created. Draft ID: " + id), nil
+			return textOut("Draft created. Draft ID: " + draftIDText(id)), nil
 		},
 	},
 	{
@@ -396,7 +396,7 @@ var tools = []tool{
 			if err != nil {
 				return nil, err
 			}
-			return textOut(fmt.Sprintf("Draft %s updated. New draft ID: %s", in.DraftID, id)), nil
+			return textOut(fmt.Sprintf("Draft %s updated. New draft ID: %s", in.DraftID, draftIDText(id))), nil
 		},
 	},
 	{
@@ -1214,7 +1214,7 @@ var sendTemplateTool = tool{
 			if err != nil {
 				return nil, err
 			}
-			return textOut(fmt.Sprintf("Account %q is configured drafts-only, so nothing was sent. Draft created from the template. Draft ID: %s", in.Account, id)), nil
+			return textOut(fmt.Sprintf("Account %q is configured drafts-only, so nothing was sent. Draft created from the template. Draft ID: %s", in.Account, draftIDText(id))), nil
 		}
 		id, err := p.send(ctx, m)
 		if err != nil {
