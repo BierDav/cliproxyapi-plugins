@@ -15,5 +15,4 @@ __pycache__/
 /hub/cliproxyapi-hub
 /mail/cliproxyapi-mail
 /google/cliproxyapi-google
-/sentry/cliproxyapi-sentry
 /.cv-host/
