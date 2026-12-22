@@ -1,0 +1,2503 @@
+[
+ {
+  "name": "list_calendars",
+  "title": "List Calendars",
+  "description": "Retrieves a list of calendars accessible to the authenticated user.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "max_results": {
+     "default": null,
+     "description": "Maximum calendars to return in one page. Omit to use the API default.",
+     "type": "integer"
+    },
+    "page_token": {
+     "default": null,
+     "description": "Token for the next page, taken from a previous response.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "name": "get_events",
+  "title": "Get Events",
+  "description": "Retrieves events from a specified Google Calendar. Can retrieve a single event by ID or multiple events within a time range.\nYou can also search for events by keyword by supplying the optional \"query\" param.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "calendar_id": {
+     "default": "primary",
+     "description": "The ID of the calendar to query. Use 'primary' for the user's primary calendar. Defaults to 'primary'. Calendar IDs can be obtained using `list_calendars`.",
+     "type": "string"
+    },
+    "detailed": {
+     "default": false,
+     "description": "Whether to return detailed event information including description, location, colour (colorId), attendees, and attendee details (response status, organizer, optional flags). Recurring instances also report the parent series ID needed to edit the whole series; recurring masters report their raw RFC5545 recurrence rules; and events that are not ordinary confirmed meetings report their event type (outOfOffice, workingLocation, focusTime) and status. Custom reminders (an empty list means none), non-default visibility and transparency are reported too; events using the calendar's default reminders omit the Reminders line. Defaults to False.",
+     "type": "boolean"
+    },
+    "event_id": {
+     "default": null,
+     "description": "The ID of a specific event to retrieve. If provided, retrieves only this event and ignores time filtering parameters.",
+     "type": "string"
+    },
+    "include_attachments": {
+     "default": false,
+     "description": "Whether to include attachment information in detailed event output. When True, shows attachment details (fileId, fileUrl, mimeType, title) for events that have attachments. Only applies when detailed=True. Set this to True when you need to view or access files that have been attached to calendar events, such as meeting documents, presentations, or other shared files. Defaults to False.",
+     "type": "boolean"
+    },
+    "max_results": {
+     "default": 25,
+     "description": "The maximum number of events to return in one page. Defaults to 25. Ignored if event_id is provided.",
+     "type": "integer"
+    },
+    "page_token": {
+     "default": null,
+     "description": "Token for the next page, taken from a previous response. When single_events=True, also pass the response's Pagination time_min as time_min, even if omitted on the first call. Keep all other query parameters unchanged. Ignored if event_id is provided.",
+     "type": "string"
+    },
+    "query": {
+     "default": null,
+     "description": "A keyword to search for within event fields (summary, description, location). Ignored if event_id is provided.",
+     "type": "string"
+    },
+    "single_events": {
+     "default": true,
+     "description": "Whether to expand recurring series into individual instances. Defaults to True for backwards compatibility. Set to False with detailed=True to retrieve recurring master events and their exact RFC5545 recurrence rules instead of inferring cadence from expanded instances.",
+     "type": "boolean"
+    },
+    "time_max": {
+     "default": null,
+     "description": "The end of the time range (exclusive) in RFC3339 format. If omitted, events starting from `time_min` onwards are considered (up to `max_results`). Ignored if event_id is provided.",
+     "type": "string"
+    },
+    "time_min": {
+     "default": null,
+     "description": "The start of the time range (inclusive) in RFC3339 format (e.g., '2024-05-12T10:00:00Z' or '2024-05-12'). If omitted, defaults to the current time when single_events=True. It is omitted from unexpanded queries so recurring masters that began in the past but still have future occurrences remain discoverable. Ignored if event_id is provided.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "name": "manage_event",
+  "title": "Manage Event",
+  "description": "Manages calendar events. Supports creating, updating, deleting, moving, and RSVP.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "Action to perform - \"create\", \"update\", \"delete\", \"move\", or \"rsvp\".",
+     "type": "string"
+    },
+    "add_google_meet": {
+     "default": null,
+     "description": "Whether to add/remove native Google Meet.",
+     "type": "boolean"
+    },
+    "attachments": {
+     "default": null,
+     "description": "List of Google Drive file URLs or IDs to attach.\nOn action=\"update\" this replaces the event's existing attachments rather than\nappending to them, matching the Calendar API's patch semantics.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "attendees": {
+     "default": null,
+     "description": "Attendee email addresses, attendee objects (e.g. {\"email\": ..., \"responseStatus\": \"accepted\"}), or a mix of both.",
+     "items": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": true,
+        "type": "object"
+       }
+      ]
+     },
+     "type": "array"
+    },
+    "calendar_id": {
+     "default": "primary",
+     "description": "Calendar ID (default: 'primary'). For move, this is the source.",
+     "type": "string"
+    },
+    "color_id": {
+     "default": null,
+     "description": "Event color, by name or ID: lavender (1), sage (2),\ngrape (3), flamingo (4), banana (5), tangerine (6), peacock (7),\ngraphite (8), blueberry (9), basil (10), tomato (11).",
+     "type": "string"
+    },
+    "conference_data": {
+     "additionalProperties": true,
+     "default": null,
+     "description": "Raw Google Calendar `conferenceData`\npayload to attach a third-party conference (Zoom/Webex/Teams add-on). Use this\nfor full control; mutually exclusive with the conference_provider helper params\nand with add_google_meet. (create/update only)",
+     "type": "object"
+    },
+    "conference_id": {
+     "default": null,
+     "description": "Optional provider-side conference/meeting ID.",
+     "type": "string"
+    },
+    "conference_passcode": {
+     "default": null,
+     "description": "Optional passcode for the third-party conference.",
+     "type": "string"
+    },
+    "conference_provider": {
+     "default": null,
+     "description": "Higher-level helper: third-party provider name\n(e.g. \"zoom\", \"webex\", \"teams\"). Requires conference_uri. The MCP builds the\naddOn `conferenceData` block internally. (create/update only)",
+     "type": "string"
+    },
+    "conference_uri": {
+     "default": null,
+     "description": "Join URL for the third-party conference (e.g.\n\"https://zoom.us/j/123456789\"). Required when conference_provider is set.",
+     "type": "string"
+    },
+    "description": {
+     "default": null,
+     "description": "Event description.",
+     "type": "string"
+    },
+    "destination_calendar_id": {
+     "default": null,
+     "description": "Calendar to move the event to, which becomes its organizer (required for move). Only default events can be moved, and the user needs access to both calendars.",
+     "type": "string"
+    },
+    "end_time": {
+     "default": null,
+     "description": "End time (required for create). An RFC3339 UTC offset identifies the exact instant and is preserved. Without an offset, supply end_timezone or timezone. All-day end dates are exclusive.",
+     "type": "string"
+    },
+    "end_timezone": {
+     "default": null,
+     "description": "IANA timezone for the end boundary only,\noverriding timezone. See start_timezone.",
+     "type": "string"
+    },
+    "event_id": {
+     "default": null,
+     "description": "Event ID (required for update, delete, move, and rsvp).",
+     "type": "string"
+    },
+    "guests_can_invite_others": {
+     "default": null,
+     "description": "Whether attendees can invite others.",
+     "type": "boolean"
+    },
+    "guests_can_modify": {
+     "default": null,
+     "description": "Whether attendees can modify.",
+     "type": "boolean"
+    },
+    "guests_can_see_other_guests": {
+     "default": null,
+     "description": "Whether attendees can see other guests.",
+     "type": "boolean"
+    },
+    "location": {
+     "default": null,
+     "description": "Event location.",
+     "type": "string"
+    },
+    "recurrence": {
+     "default": null,
+     "description": "RFC5545 recurrence rules for a recurring event, e.g. [\"RRULE:FREQ=WEEKLY;COUNT=10\"].",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "reminders": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "items": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "type": "array"
+      }
+     ],
+     "default": null,
+     "description": "Custom reminder objects."
+    },
+    "response": {
+     "default": null,
+     "description": "RSVP response — \"accepted\", \"declined\", \"tentative\", or \"needsAction\" (rsvp action only).",
+     "type": "string"
+    },
+    "rsvp_comment": {
+     "default": null,
+     "description": "Optional message to include with the RSVP response (rsvp action only).",
+     "type": "string"
+    },
+    "send_updates": {
+     "default": null,
+     "description": "Notification behavior: \"all\", \"externalOnly\", or \"none\".\nDefaults to \"none\" for move and \"all\" for other actions.",
+     "type": "string"
+    },
+    "start_time": {
+     "default": null,
+     "description": "Start time (required for create). An RFC3339 UTC offset identifies the exact instant and is preserved. Without an offset, supply start_timezone or timezone. For a local wall-clock time, omit the offset and pass the zone so Google resolves daylight saving; a wrong offset moves the event. Date-only values create all-day events.",
+     "type": "string"
+    },
+    "start_timezone": {
+     "default": null,
+     "description": "IANA timezone for the start boundary only,\noverriding timezone. Use for events whose two ends sit in different zones -\na flight departing 13:45 \"Asia/Jerusalem\" and landing 17:50\n\"Europe/Amsterdam\" is one event authored in two zones. Explicit timestamp\noffsets always preserve the instant, even when the zone differs.",
+     "type": "string"
+    },
+    "summary": {
+     "default": null,
+     "description": "Event title (required for create).",
+     "type": "string"
+    },
+    "this_and_following": {
+     "default": false,
+     "description": "Update only. With event_id set to a recurring instance ID,\napplies the change to that instance and every later one by ending the original\nseries before it and starting a new series there; earlier instances are kept.\nUpdating the series ID instead changes every instance, and moving its start or\nrecurrence drops past instances that no longer match. Defaults to False.",
+     "type": "boolean"
+    },
+    "timezone": {
+     "default": null,
+     "description": "IANA timezone applied to both boundaries (e.g.,\n\"America/New_York\"). Converts offset-bearing timestamps without changing their\ninstant; interprets offset-free timestamps as local times in this zone.\nOverridden per boundary by start_timezone/end_timezone.",
+     "type": "string"
+    },
+    "transparency": {
+     "default": null,
+     "description": "\"opaque\" (busy) or \"transparent\" (free).",
+     "type": "string"
+    },
+    "use_default_reminders": {
+     "default": null,
+     "description": "Whether to use default reminders.",
+     "type": "boolean"
+    },
+    "visibility": {
+     "default": null,
+     "description": "\"default\", \"public\", \"private\", or \"confidential\".",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "manage_out_of_office",
+  "title": "Manage Out of Office",
+  "description": "Manages Out of Office events on Google Calendar. These special events auto-decline\nmeeting invitations and set the user's status to \"Out of office\" across Google Workspace.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "Action to perform - \"create\", \"list\", \"update\", or \"delete\".",
+     "type": "string"
+    },
+    "auto_decline_mode": {
+     "default": null,
+     "description": "How to handle conflicting invitations. One of: \"declineAllConflictingInvitations\" (default), \"declineOnlyNewConflictingInvitations\", \"declineNone\".",
+     "type": "string"
+    },
+    "calendar_id": {
+     "default": "primary",
+     "description": "Calendar ID. Defaults to 'primary'. Out of Office status events live on primary calendars, so use 'primary' or a user's primary calendar ID/email rather than a secondary calendar ID.",
+     "type": "string"
+    },
+    "decline_message": {
+     "default": null,
+     "description": "Message included when auto-declining invitations.",
+     "type": "string"
+    },
+    "end_time": {
+     "default": null,
+     "description": "End date/time (exclusive). Same format as start_time. For a single full day on April 5, use start_time='2026-04-05' and end_time='2026-04-06'. Required for create.",
+     "type": "string"
+    },
+    "event_id": {
+     "default": null,
+     "description": "Event ID. Required for \"update\" and \"delete\" actions.",
+     "type": "string"
+    },
+    "max_results": {
+     "default": 10,
+     "description": "For \"list\" action: maximum events to return in one page. Defaults to 10.",
+     "type": "integer"
+    },
+    "page_token": {
+     "default": null,
+     "description": "For \"list\" action: token for the next page, taken from a previous response. Also pass the response's Pagination time_min as time_min, even if omitted on the first call. Keep all other query parameters unchanged.",
+     "type": "string"
+    },
+    "recurrence": {
+     "default": null,
+     "description": "RFC5545 recurrence rules for a recurring Out of Office series, e.g. [\"RRULE:FREQ=WEEKLY;COUNT=10\"].",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "start_time": {
+     "default": null,
+     "description": "Start date/time. Use 'YYYY-MM-DD' for full-day or RFC3339 for partial-day (e.g., '2024-04-05T09:00:00Z'). Date-only values are auto-converted to dateTime (midnight-to-midnight). Required for create.",
+     "type": "string"
+    },
+    "summary": {
+     "default": null,
+     "description": "Display text on the calendar. Defaults to \"Out of Office\".",
+     "type": "string"
+    },
+    "time_max": {
+     "default": null,
+     "description": "For \"list\" action: end of time range.",
+     "type": "string"
+    },
+    "time_min": {
+     "default": null,
+     "description": "For \"list\" action: start of time range. Defaults to current time. Recurring series are expanded into individual instances in the requested range.",
+     "type": "string"
+    },
+    "timezone": {
+     "default": null,
+     "description": "Timezone for the event (e.g., \"America/New_York\", \"Europe/London\"). Required when using date-only values or dateTime values without an explicit UTC offset.",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "manage_focus_time",
+  "title": "Manage Focus Time",
+  "description": "Manages Focus Time events on Google Calendar. These special events auto-decline\nmeeting invitations and, by default, set the user's chat status to Do Not\nDisturb, helping protect blocks of uninterrupted work time.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "Action to perform - \"create\", \"list\", \"update\", or \"delete\".",
+     "type": "string"
+    },
+    "auto_decline_mode": {
+     "default": null,
+     "description": "How to handle conflicting invitations. One of: \"declineAllConflictingInvitations\" (default), \"declineOnlyNewConflictingInvitations\", \"declineNone\".",
+     "type": "string"
+    },
+    "calendar_id": {
+     "default": "primary",
+     "description": "Calendar ID. Defaults to 'primary'. Focus Time status events live on primary calendars, so use 'primary' or a user's primary calendar ID/email rather than a secondary calendar ID.",
+     "type": "string"
+    },
+    "chat_status": {
+     "default": null,
+     "description": "Google Chat status during the focus time. Supports \"doNotDisturb\" (default) and \"available\".",
+     "type": "string"
+    },
+    "decline_message": {
+     "default": null,
+     "description": "Message included when auto-declining invitations.",
+     "type": "string"
+    },
+    "description": {
+     "default": null,
+     "description": "Event description. Useful for adding context about what the focus time is for.",
+     "type": "string"
+    },
+    "end_time": {
+     "default": null,
+     "description": "End date/time (exclusive). Same format as start_time. For a single full day on April 5, use start_time='2026-04-05' and end_time='2026-04-06'. Required for create.",
+     "type": "string"
+    },
+    "event_id": {
+     "default": null,
+     "description": "Event ID. Required for \"update\" and \"delete\" actions.",
+     "type": "string"
+    },
+    "max_results": {
+     "default": 10,
+     "description": "For \"list\" action: maximum events to return in one page. Defaults to 10.",
+     "type": "integer"
+    },
+    "page_token": {
+     "default": null,
+     "description": "For \"list\" action: token for the next page, taken from a previous response. Also pass the response's Pagination time_min as time_min, even if omitted on the first call. Keep all other query parameters unchanged.",
+     "type": "string"
+    },
+    "recurrence": {
+     "default": null,
+     "description": "RFC5545 recurrence rules for a recurring Focus Time series, e.g. [\"RRULE:FREQ=WEEKLY;COUNT=10\"].",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "start_time": {
+     "default": null,
+     "description": "Start date/time. Use 'YYYY-MM-DD' for full-day or RFC3339 for partial-day (e.g., '2024-04-05T09:00:00Z'). Date-only values are auto-converted to dateTime (midnight-to-midnight). Required for create.",
+     "type": "string"
+    },
+    "summary": {
+     "default": null,
+     "description": "Display text on the calendar. Defaults to \"Focus Time\".",
+     "type": "string"
+    },
+    "time_max": {
+     "default": null,
+     "description": "For \"list\" action: end of time range.",
+     "type": "string"
+    },
+    "time_min": {
+     "default": null,
+     "description": "For \"list\" action: start of time range. Defaults to current time. Recurring series are expanded into individual instances in the requested range.",
+     "type": "string"
+    },
+    "timezone": {
+     "default": null,
+     "description": "Timezone for the event (e.g., \"America/New_York\", \"Europe/London\"). Required when using date-only values or dateTime values without an explicit UTC offset.",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "query_freebusy",
+  "title": "Query Freebusy",
+  "description": "Returns free/busy information for a set of calendars.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "calendar_expansion_max": {
+     "default": null,
+     "description": "Maximum number of calendars for which FreeBusy information is to be provided. Optional. Maximum value is 50.",
+     "type": "integer"
+    },
+    "calendar_ids": {
+     "default": null,
+     "description": "List of calendar identifiers to query. If not provided, queries the primary calendar. Use 'primary' for the user's primary calendar or specific calendar IDs obtained from `list_calendars`.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "group_expansion_max": {
+     "default": null,
+     "description": "Maximum number of calendar identifiers to be provided for a single group. Optional. An error is returned for a group with more members than this value. Maximum value is 100.",
+     "type": "integer"
+    },
+    "time_max": {
+     "description": "The end of the interval for the query in RFC3339 format (e.g., '2024-05-12T18:00:00Z' or '2024-05-12').",
+     "type": "string"
+    },
+    "time_min": {
+     "description": "The start of the interval for the query in RFC3339 format (e.g., '2024-05-12T10:00:00Z' or '2024-05-12').",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "time_min",
+    "time_max"
+   ]
+  }
+ },
+ {
+  "name": "manage_calendar",
+  "title": "Manage Calendar",
+  "description": "Creates secondary Google Calendars and manages who a calendar is shared with (its access control rules).",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "Action to perform. One of:\n- \"create\": Create a new secondary calendar. Uses summary, description, timezone.\n- \"list_sharing\": List the calendar's sharing rules. Uses calendar_id, page_token.\n- \"share\": Grant access to the calendar. Uses calendar_id, role, scope_type, scope_value, send_notifications.\n- \"update_sharing\": Change the role of an existing rule. Uses calendar_id, rule_id, role, send_notifications.\n- \"unshare\": Remove an existing rule. Uses calendar_id, rule_id.",
+     "type": "string"
+    },
+    "calendar_id": {
+     "default": "primary",
+     "description": "Calendar ID for the sharing actions. Defaults to 'primary'.",
+     "type": "string"
+    },
+    "description": {
+     "default": null,
+     "description": "An optional description for the new calendar. Used by \"create\".",
+     "type": "string"
+    },
+    "page_token": {
+     "default": null,
+     "description": "For \"list_sharing\" action: token for the next page, taken from a previous response.",
+     "type": "string"
+    },
+    "role": {
+     "default": null,
+     "description": "Access level for \"share\" and \"update_sharing\". One of: \"freeBusyReader\", \"reader\", \"writerWithoutPrivateAccess\", \"writer\", \"owner\", \"none\".",
+     "type": "string"
+    },
+    "rule_id": {
+     "default": null,
+     "description": "Rule ID from \"list_sharing\" (e.g. \"user:alice@example.com\"). Required for \"update_sharing\" and \"unshare\".",
+     "type": "string"
+    },
+    "scope_type": {
+     "default": "user",
+     "description": "Who \"share\" grants access to: \"user\", \"group\", \"domain\", or \"default\" (public). Defaults to \"user\".",
+     "type": "string"
+    },
+    "scope_value": {
+     "default": null,
+     "description": "Email address for \"user\"/\"group\" or domain name for \"domain\". Required for \"share\" unless scope_type is \"default\".",
+     "type": "string"
+    },
+    "send_notifications": {
+     "default": true,
+     "description": "Whether to email the grantee on \"share\" and \"update_sharing\". Defaults to True.",
+     "type": "boolean"
+    },
+    "summary": {
+     "default": null,
+     "description": "The title/name of the new calendar. Required for \"create\".",
+     "type": "string"
+    },
+    "timezone": {
+     "default": null,
+     "description": "IANA timezone for the new calendar (e.g. 'America/New_York'). Used by \"create\".",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "list_contacts",
+  "title": "List Contacts",
+  "description": "List contacts for the authenticated user, optionally as a full or incremental sync.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "page_size": {
+     "default": 100,
+     "description": "Maximum number of contacts to return (default: 100, max: 1000).",
+     "type": "integer"
+    },
+    "page_token": {
+     "default": null,
+     "description": "Token for pagination. Keep all other arguments unchanged when following it.",
+     "type": "string"
+    },
+    "request_sync_token": {
+     "default": false,
+     "description": "Start a full sync. The last page returns a sync token.",
+     "type": "boolean"
+    },
+    "sort_order": {
+     "default": null,
+     "description": "Sort order: \"LAST_MODIFIED_ASCENDING\", \"LAST_MODIFIED_DESCENDING\", \"FIRST_NAME_ASCENDING\", or \"LAST_NAME_ASCENDING\". Not supported when syncing.",
+     "type": "string"
+    },
+    "sync_token": {
+     "default": null,
+     "description": "List only changes since the sync that returned this token, marking deleted contacts. The last page returns a new sync token.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "name": "get_contact",
+  "title": "Get Contact",
+  "description": "Get detailed information about a specific contact.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "contact_id": {
+     "description": "The contact ID (e.g., \"c1234567890\" or full resource name \"people/c1234567890\").",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "contact_id"
+   ]
+  }
+ },
+ {
+  "name": "search_contacts",
+  "title": "Search Contacts",
+  "description": "Search contacts by name, email, phone number, or other fields.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "page_size": {
+     "default": 30,
+     "description": "Maximum number of results to return (default: 30, max: 30).",
+     "type": "integer"
+    },
+    "query": {
+     "description": "Search query string (searches names, emails, phone numbers).",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "query"
+   ]
+  }
+ },
+ {
+  "name": "manage_contact",
+  "title": "Manage Contact",
+  "description": "Create, update, or delete a contact. Consolidated tool replacing create_contact,\nupdate_contact, and delete_contact.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "The action to perform: \"create\", \"update\", or \"delete\".",
+     "enum": [
+      "create",
+      "update",
+      "delete"
+     ],
+     "type": "string"
+    },
+    "address": {
+     "default": null,
+     "description": "Street address, replacing any existing addresses. \"\" clears them (for create/update).",
+     "type": "string"
+    },
+    "birthday": {
+     "default": null,
+     "description": "Birthday as 'YYYY-MM-DD', 'MM-DD' (no year), or 'clear'/'' to remove.",
+     "type": "string"
+    },
+    "contact_id": {
+     "default": null,
+     "description": "The contact ID. Required for \"update\" and \"delete\" actions.",
+     "type": "string"
+    },
+    "email": {
+     "default": null,
+     "description": "[DEPRECATED] Email address. Use emails=[{\"address\":..., \"type\":\"other\"}].",
+     "type": "string"
+    },
+    "emails": {
+     "default": null,
+     "description": "List of email dicts {address, type?}.",
+     "items": {
+      "additionalProperties": false,
+      "description": "Typed input for an email entry.",
+      "properties": {
+       "address": {
+        "default": null,
+        "description": "Email address value.",
+        "type": "string"
+       },
+       "type": {
+        "default": null,
+        "description": "Email type such as work, home, or other.",
+        "type": "string"
+       },
+       "value": {
+        "default": null,
+        "description": "Backward-compatible alias for the email address value.",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "emails_mode": {
+     "default": "merge",
+     "description": "How to update emails on \"update\": \"merge\" (default), \"replace\", or \"remove\".",
+     "enum": [
+      "merge",
+      "replace",
+      "remove"
+     ],
+     "type": "string"
+    },
+    "family_name": {
+     "default": null,
+     "description": "Last name (for create/update).",
+     "type": "string"
+    },
+    "given_name": {
+     "default": null,
+     "description": "First name (for create/update).",
+     "type": "string"
+    },
+    "job_title": {
+     "default": null,
+     "description": "[DEPRECATED] Job title. Use organizations=[{\"title\":...}].",
+     "type": "string"
+    },
+    "nicknames": {
+     "default": null,
+     "description": "List of nickname dicts {value, type?}.\nUseful for bilingual contacts (e.g. Hebrew/English alternative forms). Android dialer\nand WhatsApp search both index nicknames, enabling cross-script lookup.\nSupported types: default, alternate_name, maiden_name, initials, other, etc.",
+     "items": {
+      "additionalProperties": false,
+      "description": "Typed input for a nickname entry.",
+      "properties": {
+       "type": {
+        "default": null,
+        "description": "Nickname type such as default, alternate_name, maiden_name, initials, or other.",
+        "type": "string"
+       },
+       "value": {
+        "description": "Nickname value. Used for bilingual contacts (e.g. Hebrew alternative form).",
+        "type": "string"
+       }
+      },
+      "required": [
+       "value"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "nicknames_mode": {
+     "default": "merge",
+     "description": "How to update nicknames on \"update\": \"merge\" (default), \"replace\", or \"remove\".",
+     "enum": [
+      "merge",
+      "replace",
+      "remove"
+     ],
+     "type": "string"
+    },
+    "notes": {
+     "default": null,
+     "description": "Additional notes (for create/update).",
+     "type": "string"
+    },
+    "organization": {
+     "default": null,
+     "description": "[DEPRECATED] Company name. Use organizations=[{\"name\":...}].",
+     "type": "string"
+    },
+    "organizations": {
+     "default": null,
+     "description": "List of org dicts {name?, title?, department?, jobDescription?, type?}.",
+     "items": {
+      "additionalProperties": false,
+      "description": "Typed input for an organization entry.",
+      "properties": {
+       "department": {
+        "default": null,
+        "description": "Department name.",
+        "type": "string"
+       },
+       "jobDescription": {
+        "default": null,
+        "description": "Optional organization job description.",
+        "type": "string"
+       },
+       "name": {
+        "default": null,
+        "description": "Organization name.",
+        "type": "string"
+       },
+       "title": {
+        "default": null,
+        "description": "Job title.",
+        "type": "string"
+       },
+       "type": {
+        "default": null,
+        "description": "Organization type such as work or school.",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "organizations_mode": {
+     "default": "merge",
+     "description": "How to update orgs on \"update\": \"merge\" (default), \"replace\", or \"remove\".",
+     "enum": [
+      "merge",
+      "replace",
+      "remove"
+     ],
+     "type": "string"
+    },
+    "phone": {
+     "default": null,
+     "description": "[DEPRECATED] Single phone number. Use phones=[{\"number\":..., \"type\":\"mobile\"}].",
+     "type": "string"
+    },
+    "phones": {
+     "default": null,
+     "description": "List of phone dicts {number, type?}.\nSupported types: mobile, work, home, main, workMobile, internal, other, etc.\nUse type=\"internal\" for internal PBX/ATS short numbers (e.g. 250, 301) — stored\nas a standalone number without + prefix, displayed as \"Internal: 250\".",
+     "items": {
+      "additionalProperties": false,
+      "description": "Typed input for a phone entry.",
+      "properties": {
+       "number": {
+        "default": null,
+        "description": "Phone number value.",
+        "type": "string"
+       },
+       "type": {
+        "default": null,
+        "description": "Phone type such as mobile, work, home, or internal.",
+        "type": "string"
+       },
+       "value": {
+        "default": null,
+        "description": "Backward-compatible alias for the phone number value.",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "phones_mode": {
+     "default": "merge",
+     "description": "How to update phones on \"update\": \"merge\" (default), \"replace\", or \"remove\".\nmerge = read-modify-write with dedup by canonicalForm/normalized value.\nreplace = overwrite all phones with provided list.\nremove = delete phones matching provided numbers.",
+     "enum": [
+      "merge",
+      "replace",
+      "remove"
+     ],
+     "type": "string"
+    },
+    "relations": {
+     "default": null,
+     "description": "List of relation dicts {person, type?}.\nSupported types: spouse, child, parent, friend, manager, assistant, etc.",
+     "items": {
+      "additionalProperties": false,
+      "description": "Typed input for a relation entry (spouse, parent, child, etc.).",
+      "properties": {
+       "person": {
+        "description": "The related person's name (matched against contact names by Google Assistant).",
+        "type": "string"
+       },
+       "type": {
+        "default": null,
+        "description": "Relation type: spouse, child, parent, father, mother, sister, brother, friend, manager, assistant, partner, sibling, domesticPartner, or custom.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "person"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "relations_mode": {
+     "default": "merge",
+     "description": "How to update relations on \"update\": \"merge\" (default), \"replace\", or \"remove\".",
+     "enum": [
+      "merge",
+      "replace",
+      "remove"
+     ],
+     "type": "string"
+    },
+    "urls": {
+     "default": null,
+     "description": "List of URL dicts {value, type?}.\nSupported types: homepage, blog, profile, work, ftp, reservations, other, etc.",
+     "items": {
+      "additionalProperties": false,
+      "description": "Typed input for a URL entry.",
+      "properties": {
+       "type": {
+        "default": null,
+        "description": "URL type such as homepage, blog, profile, work, ftp, reservations, or other. Custom values allowed.",
+        "type": "string"
+       },
+       "value": {
+        "description": "The URL value (e.g. https://example.com).",
+        "type": "string"
+       }
+      },
+      "required": [
+       "value"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "urls_mode": {
+     "default": "merge",
+     "description": "How to update urls on \"update\": \"merge\" (default), \"replace\", or \"remove\".\nmerge and remove match URLs case-insensitively on scheme and host only, ignoring a trailing slash.",
+     "enum": [
+      "merge",
+      "replace",
+      "remove"
+     ],
+     "type": "string"
+    },
+    "user_defined": {
+     "default": null,
+     "description": "List of custom field dicts {key, value}.\nUseful for structured data like account numbers, IDs, or custom dates.",
+     "items": {
+      "additionalProperties": false,
+      "description": "Typed input for a userDefined custom field entry.",
+      "properties": {
+       "key": {
+        "description": "Custom field key (e.g. 'ID', 'Hebrew Birthday', 'Account Number').",
+        "type": "string"
+       },
+       "value": {
+        "default": "",
+        "description": "Custom field value. May be omitted when using remove mode (only the key is needed).",
+        "type": "string"
+       }
+      },
+      "required": [
+       "key"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "user_defined_mode": {
+     "default": "merge",
+     "description": "How to update custom fields on \"update\": \"merge\" (default), \"replace\", or \"remove\".\nmerge overrides value on matching key; new keys appended.",
+     "enum": [
+      "merge",
+      "replace",
+      "remove"
+     ],
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "list_contact_groups",
+  "title": "List Contact Groups",
+  "description": "List contact groups (labels) for the user.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "page_size": {
+     "default": 100,
+     "description": "Maximum number of groups to return (default: 100, max: 1000).",
+     "type": "integer"
+    },
+    "page_token": {
+     "default": null,
+     "description": "Token for pagination.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "name": "get_contact_group",
+  "title": "Get Contact Group",
+  "description": "Get details of a specific contact group including its members.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "group_id": {
+     "description": "The contact group ID.",
+     "type": "string"
+    },
+    "max_members": {
+     "default": 100,
+     "description": "Maximum number of members to return (default: 100, max: 1000).",
+     "type": "integer"
+    }
+   },
+   "type": "object",
+   "required": [
+    "group_id"
+   ]
+  }
+ },
+ {
+  "name": "manage_contacts_batch",
+  "title": "Manage Contacts Batch",
+  "description": "Batch create, update, or delete contacts. Consolidated tool replacing\nbatch_create_contacts, batch_update_contacts, and batch_delete_contacts.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "The action to perform: \"create\", \"update\", or \"delete\".",
+     "enum": [
+      "create",
+      "update",
+      "delete"
+     ],
+     "type": "string"
+    },
+    "contact_ids": {
+     "default": null,
+     "description": "List of contact IDs for \"delete\" action.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "contacts": {
+     "default": null,
+     "description": "List of contact dicts for \"create\" action.\nEach dict may contain: given_name, family_name, phones, emails,\norganizations, nicknames, urls, user_defined, relations, notes, address,\nbirthday. Deprecated: phone, email, organization, job_title.",
+     "items": {
+      "additionalProperties": false,
+      "description": "Typed batch-create input for a contact.",
+      "properties": {
+       "address": {
+        "default": null,
+        "type": "string"
+       },
+       "birthday": {
+        "default": null,
+        "description": "Birthday as 'YYYY-MM-DD', 'MM-DD' (no year), or 'clear'/'' to remove.",
+        "type": "string"
+       },
+       "email": {
+        "default": null,
+        "type": "string"
+       },
+       "emails": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for an email entry.",
+         "properties": {
+          "address": {
+           "default": null,
+           "description": "Email address value.",
+           "type": "string"
+          },
+          "type": {
+           "default": null,
+           "description": "Email type such as work, home, or other.",
+           "type": "string"
+          },
+          "value": {
+           "default": null,
+           "description": "Backward-compatible alias for the email address value.",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "family_name": {
+        "default": null,
+        "type": "string"
+       },
+       "given_name": {
+        "default": null,
+        "type": "string"
+       },
+       "job_title": {
+        "default": null,
+        "type": "string"
+       },
+       "nicknames": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a nickname entry.",
+         "properties": {
+          "type": {
+           "default": null,
+           "description": "Nickname type such as default, alternate_name, maiden_name, initials, or other.",
+           "type": "string"
+          },
+          "value": {
+           "description": "Nickname value. Used for bilingual contacts (e.g. Hebrew alternative form).",
+           "type": "string"
+          }
+         },
+         "required": [
+          "value"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "notes": {
+        "default": null,
+        "type": "string"
+       },
+       "organization": {
+        "default": null,
+        "type": "string"
+       },
+       "organizations": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for an organization entry.",
+         "properties": {
+          "department": {
+           "default": null,
+           "description": "Department name.",
+           "type": "string"
+          },
+          "jobDescription": {
+           "default": null,
+           "description": "Optional organization job description.",
+           "type": "string"
+          },
+          "name": {
+           "default": null,
+           "description": "Organization name.",
+           "type": "string"
+          },
+          "title": {
+           "default": null,
+           "description": "Job title.",
+           "type": "string"
+          },
+          "type": {
+           "default": null,
+           "description": "Organization type such as work or school.",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "phone": {
+        "default": null,
+        "type": "string"
+       },
+       "phones": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a phone entry.",
+         "properties": {
+          "number": {
+           "default": null,
+           "description": "Phone number value.",
+           "type": "string"
+          },
+          "type": {
+           "default": null,
+           "description": "Phone type such as mobile, work, home, or internal.",
+           "type": "string"
+          },
+          "value": {
+           "default": null,
+           "description": "Backward-compatible alias for the phone number value.",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "relations": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a relation entry (spouse, parent, child, etc.).",
+         "properties": {
+          "person": {
+           "description": "The related person's name (matched against contact names by Google Assistant).",
+           "type": "string"
+          },
+          "type": {
+           "default": null,
+           "description": "Relation type: spouse, child, parent, father, mother, sister, brother, friend, manager, assistant, partner, sibling, domesticPartner, or custom.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "person"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "urls": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a URL entry.",
+         "properties": {
+          "type": {
+           "default": null,
+           "description": "URL type such as homepage, blog, profile, work, ftp, reservations, or other. Custom values allowed.",
+           "type": "string"
+          },
+          "value": {
+           "description": "The URL value (e.g. https://example.com).",
+           "type": "string"
+          }
+         },
+         "required": [
+          "value"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "user_defined": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a userDefined custom field entry.",
+         "properties": {
+          "key": {
+           "description": "Custom field key (e.g. 'ID', 'Hebrew Birthday', 'Account Number').",
+           "type": "string"
+          },
+          "value": {
+           "default": "",
+           "description": "Custom field value. May be omitted when using remove mode (only the key is needed).",
+           "type": "string"
+          }
+         },
+         "required": [
+          "key"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "field": {
+     "default": null,
+     "description": "For \"update\" action, the single People API field to update across\nall contacts in this batch. Required. Must be one of: names, phoneNumbers,\nemailAddresses, organizations, nicknames, urls, userDefined, relations,\nbiographies, addresses, birthdays. Using a single field per batch call prevents\nunintentional data loss from a union updateMask overwriting unrelated fields.",
+     "enum": [
+      "names",
+      "phoneNumbers",
+      "emailAddresses",
+      "organizations",
+      "nicknames",
+      "urls",
+      "userDefined",
+      "relations",
+      "biographies",
+      "addresses",
+      "birthdays"
+     ],
+     "type": "string"
+    },
+    "updates": {
+     "default": null,
+     "description": "List of update dicts for \"update\" action.\nEach dict must contain contact_id and may contain the same fields as contacts.",
+     "items": {
+      "additionalProperties": false,
+      "description": "Typed batch-update input for a contact.",
+      "properties": {
+       "address": {
+        "default": null,
+        "type": "string"
+       },
+       "birthday": {
+        "default": null,
+        "description": "Birthday as 'YYYY-MM-DD', 'MM-DD' (no year), or 'clear'/'' to remove.",
+        "type": "string"
+       },
+       "contact_id": {
+        "description": "Contact ID like \"c123\" or full resource name like \"people/c123\".",
+        "type": "string"
+       },
+       "email": {
+        "default": null,
+        "type": "string"
+       },
+       "emails": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for an email entry.",
+         "properties": {
+          "address": {
+           "default": null,
+           "description": "Email address value.",
+           "type": "string"
+          },
+          "type": {
+           "default": null,
+           "description": "Email type such as work, home, or other.",
+           "type": "string"
+          },
+          "value": {
+           "default": null,
+           "description": "Backward-compatible alias for the email address value.",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "family_name": {
+        "default": null,
+        "type": "string"
+       },
+       "given_name": {
+        "default": null,
+        "type": "string"
+       },
+       "job_title": {
+        "default": null,
+        "type": "string"
+       },
+       "nicknames": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a nickname entry.",
+         "properties": {
+          "type": {
+           "default": null,
+           "description": "Nickname type such as default, alternate_name, maiden_name, initials, or other.",
+           "type": "string"
+          },
+          "value": {
+           "description": "Nickname value. Used for bilingual contacts (e.g. Hebrew alternative form).",
+           "type": "string"
+          }
+         },
+         "required": [
+          "value"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "notes": {
+        "default": null,
+        "type": "string"
+       },
+       "organization": {
+        "default": null,
+        "type": "string"
+       },
+       "organizations": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for an organization entry.",
+         "properties": {
+          "department": {
+           "default": null,
+           "description": "Department name.",
+           "type": "string"
+          },
+          "jobDescription": {
+           "default": null,
+           "description": "Optional organization job description.",
+           "type": "string"
+          },
+          "name": {
+           "default": null,
+           "description": "Organization name.",
+           "type": "string"
+          },
+          "title": {
+           "default": null,
+           "description": "Job title.",
+           "type": "string"
+          },
+          "type": {
+           "default": null,
+           "description": "Organization type such as work or school.",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "phone": {
+        "default": null,
+        "type": "string"
+       },
+       "phones": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a phone entry.",
+         "properties": {
+          "number": {
+           "default": null,
+           "description": "Phone number value.",
+           "type": "string"
+          },
+          "type": {
+           "default": null,
+           "description": "Phone type such as mobile, work, home, or internal.",
+           "type": "string"
+          },
+          "value": {
+           "default": null,
+           "description": "Backward-compatible alias for the phone number value.",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "relations": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a relation entry (spouse, parent, child, etc.).",
+         "properties": {
+          "person": {
+           "description": "The related person's name (matched against contact names by Google Assistant).",
+           "type": "string"
+          },
+          "type": {
+           "default": null,
+           "description": "Relation type: spouse, child, parent, father, mother, sister, brother, friend, manager, assistant, partner, sibling, domesticPartner, or custom.",
+           "type": "string"
+          }
+         },
+         "required": [
+          "person"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "urls": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a URL entry.",
+         "properties": {
+          "type": {
+           "default": null,
+           "description": "URL type such as homepage, blog, profile, work, ftp, reservations, or other. Custom values allowed.",
+           "type": "string"
+          },
+          "value": {
+           "description": "The URL value (e.g. https://example.com).",
+           "type": "string"
+          }
+         },
+         "required": [
+          "value"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "user_defined": {
+        "default": null,
+        "items": {
+         "additionalProperties": false,
+         "description": "Typed input for a userDefined custom field entry.",
+         "properties": {
+          "key": {
+           "description": "Custom field key (e.g. 'ID', 'Hebrew Birthday', 'Account Number').",
+           "type": "string"
+          },
+          "value": {
+           "default": "",
+           "description": "Custom field value. May be omitted when using remove mode (only the key is needed).",
+           "type": "string"
+          }
+         },
+         "required": [
+          "key"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "contact_id"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "manage_contact_group",
+  "title": "Manage Contact Group",
+  "description": "Create, update, delete a contact group, or modify its members. Consolidated tool\nreplacing create_contact_group, update_contact_group, delete_contact_group, and\nmodify_contact_group_members.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "The action to perform: \"create\", \"update\", \"delete\", or \"modify_members\".",
+     "type": "string"
+    },
+    "add_contact_ids": {
+     "default": null,
+     "description": "Contact IDs to add (for \"modify_members\").",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "delete_contacts": {
+     "default": false,
+     "description": "If True and action is \"delete\", also delete contacts in\nthe group (default: False).",
+     "type": "boolean"
+    },
+    "group_id": {
+     "default": null,
+     "description": "The contact group ID. Required for \"update\", \"delete\",\nand \"modify_members\" actions.",
+     "type": "string"
+    },
+    "name": {
+     "default": null,
+     "description": "The group name. Required for \"create\" and \"update\" actions.",
+     "type": "string"
+    },
+    "remove_contact_ids": {
+     "default": null,
+     "description": "Contact IDs to remove (for \"modify_members\").",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "search_gmail_messages",
+  "title": "Search Gmail Messages",
+  "description": "Searches messages in a user's Gmail account based on a query.\nReturns both Message IDs and Thread IDs for each found message, along with Gmail web interface links for manual verification.\nSupports pagination via page_token parameter.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "include_headers": {
+     "default": false,
+     "description": "If True, also fetch each message's metadata and include\nSubject, From, Date and label IDs (e.g. DRAFT, SENT) per result. Costs one\nmetadata get per result, grouped into HTTP batches of up to 10, plus retries\nfor transient failures.\nDefaults to False (output unchanged from prior versions).",
+     "type": "boolean"
+    },
+    "page_size": {
+     "default": 10,
+     "description": "The maximum number of messages to return. Defaults to 10.",
+     "type": "integer"
+    },
+    "page_token": {
+     "default": null,
+     "description": "Token for retrieving the next page of results. Use the next_page_token from a previous response.",
+     "type": "string"
+    },
+    "query": {
+     "description": "The search query. Supports standard Gmail search operators.\nResults include drafts unless the query excludes them (e.g. in:sent or -in:drafts).",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "query"
+   ]
+  }
+ },
+ {
+  "name": "get_gmail_message_content",
+  "title": "Get Gmail Message Content",
+  "description": "Retrieves the full content (subject, sender, recipients, body) of a specific Gmail message.\n\nSet page_offset=0 to read the complete rendered body, excluding attachments and\nattached messages, as JSON pages of at most page_size characters. Follow\nnext_offset until complete=true, passing body_sha256 as expected_sha256 and\nkeeping body_format and include_links unchanged.\n\nBodies are returned inline and truncated at 20,000 characters. Set full=True to\nget the complete, untruncated message instead: it is exported to storage and the\nresponse carries a short-lived download URL (HTTP transport) or file path (stdio\ntransport) rather than the body, so large messages never stream through the model\ncontext. Stateless deployments without GCS staging have no storage, so there\nfull=True returns the untruncated body inline; with GCS staging configured it\nreturns a signed download URL like any other HTTP deployment.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "body_format": {
+     "default": "text",
+     "description": "Body output format (only applies when format='full'). 'text' (default) returns plaintext (HTML converted to text as fallback). 'html' returns the raw HTML body as-is without conversion. 'raw' fetches the full raw MIME message and returns the base64url-decoded content.",
+     "enum": [
+      "text",
+      "html",
+      "raw"
+     ],
+     "type": "string"
+    },
+    "expected_sha256": {
+     "default": null,
+     "description": "Optional previous body_sha256; rejects changed content.",
+     "type": "string"
+    },
+    "format": {
+     "default": "full",
+     "description": "Message format. \"full\" (default) includes\nthe body and attachments, \"metadata\" only headers.",
+     "enum": [
+      "full",
+      "metadata"
+     ],
+     "type": "string"
+    },
+    "full": {
+     "default": false,
+     "description": "When True, return the COMPLETE untruncated message: saved to storage and referenced by download URL/file path instead of the body text. In stateless mode without GCS staging, the body is returned inline; with GCS staging, a signed download URL is returned. Use for messages large enough to hit the truncation limit, or when byte-exact fidelity is needed (pair with body_format='raw' for a .eml export).",
+     "type": "boolean"
+    },
+    "include_headers": {
+     "default": true,
+     "description": "When False, omit the Subject/From/To/Date header\nsummary (attached messages' too), and with full=True name the export\nafter the message ID. Requires format='full'; body_format='raw' is only\nallowed when the raw message is exported to a file.",
+     "type": "boolean"
+    },
+    "include_links": {
+     "default": false,
+     "description": "When True, append a LINKS section listing the http(s) URLs from the HTML body that the text output omits. Only applies to body_format='text'.",
+     "type": "boolean"
+    },
+    "message_id": {
+     "description": "The unique ID of the Gmail message to retrieve.",
+     "type": "string"
+    },
+    "page_offset": {
+     "default": null,
+     "description": "Character offset in the complete rendered body. Start at 0 and follow next_offset.",
+     "minimum": 0,
+     "type": "integer"
+    },
+    "page_size": {
+     "default": 20000,
+     "description": "Maximum body characters per page, between 1 and 20,000.",
+     "maximum": 20000,
+     "minimum": 1,
+     "type": "integer"
+    }
+   },
+   "type": "object",
+   "required": [
+    "message_id"
+   ]
+  }
+ },
+ {
+  "name": "get_gmail_messages_content_batch",
+  "title": "Get Gmail Messages Content Batch",
+  "description": "Retrieves the content of multiple Gmail messages in a single batch request.\nSupports up to 25 messages per batch to prevent SSL connection exhaustion.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "body_format": {
+     "default": "text",
+     "description": "Body output format (only applies when format='full'). 'text' (default) returns plaintext (HTML converted to text as fallback). 'html' returns the raw HTML body as-is without conversion. 'raw' fetches the full raw MIME message and returns the base64url-decoded content.",
+     "enum": [
+      "text",
+      "html",
+      "raw"
+     ],
+     "type": "string"
+    },
+    "format": {
+     "default": "full",
+     "description": "Message format. \"full\" includes body, \"metadata\" only headers.",
+     "enum": [
+      "full",
+      "metadata"
+     ],
+     "type": "string"
+    },
+    "include_links": {
+     "default": false,
+     "description": "When True, append a LINKS section listing the http(s) URLs from the HTML body that the text output omits. Only applies to body_format='text'.",
+     "type": "boolean"
+    },
+    "message_ids": {
+     "description": "List of Gmail message IDs to retrieve; fetched in batches of 25.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object",
+   "required": [
+    "message_ids"
+   ]
+  }
+ },
+ {
+  "name": "get_gmail_attachment_content",
+  "title": "Get Gmail Attachment Content",
+  "description": "Downloads an email attachment and saves it to local disk.\n\nIn stdio mode, returns the local file path for direct access.\nIn HTTP mode, returns a temporary download URL (valid for 1 hour).\nMay re-fetch message metadata to resolve filename and MIME type.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "attachment_id": {
+     "description": "The ID of the attachment to download.",
+     "type": "string"
+    },
+    "attachment_index": {
+     "default": null,
+     "description": "Zero-based attachment position from\nthe message-content response. Lets the server resolve Gmail's\nrefreshed attachment IDs against current metadata before every\ndownload, selecting the current attachment ID, filename and MIME type.",
+     "type": "integer"
+    },
+    "message_id": {
+     "description": "The ID of the Gmail message containing the attachment.",
+     "type": "string"
+    },
+    "return_base64": {
+     "default": false,
+     "description": "When True, includes the full attachment as a\nstandard base64 string in the response (in addition to any file\npath or download URL). Useful for sandboxed clients that cannot\nreach localhost download URLs or the MCP server's local file\npaths (e.g. containerized agents with network allowlists). The\nreturned base64 uses the standard alphabet, so it can be passed\ndirectly to tools like ``draft_gmail_message`` that expect\nstandard (not URL-safe) base64. Default False preserves the\nexisting behavior and response size.",
+     "type": "boolean"
+    }
+   },
+   "type": "object",
+   "required": [
+    "message_id",
+    "attachment_id"
+   ]
+  }
+ },
+ {
+  "name": "send_gmail_message",
+  "title": "Send Gmail Message",
+  "description": "Sends an email using the user's Gmail account. Supports new emails, replies, and\nforwards, with optional attachments. Supports Gmail's \"Send As\" feature to send\nfrom configured alias addresses.\n\nTo forward an existing message, pass forward_message_id. The original subject,\nbody (quoted with a \"Forwarded message\" header), and attachments are carried over.\nIn forward mode, body (if any) is prepended as a note and subject is optional.\nThreading, reply, and signature options do not apply when forwarding.\n\nTHIS TOOL SENDS IMMEDIATELY AND CANNOT SCHEDULE. Gmail's REST API exposes no\nsend-time parameter; Schedule send is a web-UI feature with no API equivalent,\nso no argument to this tool can defer delivery. Never tell a user a message\nwas scheduled. For \"prepare now, deliver later\", create a draft with\ndraft_gmail_message. An external scheduler must retain the message data to\ncreate and send a new message via send_gmail_message at the chosen time, or\ncall users.drafts.send with the draft ID returned by draft_gmail_message.\nAlternatively, let the user schedule that draft in the Gmail UI.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "attachments": {
+     "default": null,
+     "description": "Optional list of attachments. Each can have: \"url\" (fetch from URL — works with MCP attachment URLs from get_drive_file_download_url / get_gmail_attachment_content), OR \"path\" (file path, auto-encodes), OR \"content\" (standard base64, not urlsafe) + \"filename\". Optional \"mime_type\". Optional \"content_id\" (string) makes the attachment inline-rendered: it lands in a multipart/related part with `Content-ID: <content_id>` and `Content-Disposition: inline`, and the HTML body can reference it via `<img src=\"cid:<content_id>\">` (RFC 2392). Without `content_id` the attachment is a regular multipart/mixed attachment. Example: [{\"url\": \"https://host/attachments/abc-123\", \"filename\": \"report.pdf\"}]",
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "bcc": {
+     "default": null,
+     "description": "Optional BCC email address.",
+     "type": "string"
+    },
+    "body": {
+     "default": null,
+     "description": "Email body content (plain text or HTML). Required when sending. When forwarding, this is an optional note prepended above the quoted original.",
+     "type": "string"
+    },
+    "body_format": {
+     "default": "plain",
+     "description": "Format of the body content (and of the prepended note when forwarding). Use 'plain' for plaintext or 'html' for HTML content. With 'html', write real markup; an entity-escaped body ('&lt;div&gt;') is rejected.",
+     "enum": [
+      "plain",
+      "html"
+     ],
+     "type": "string"
+    },
+    "cc": {
+     "default": null,
+     "description": "Optional CC email address.",
+     "type": "string"
+    },
+    "direction": {
+     "default": "auto",
+     "description": "Base text direction of the body. 'auto' (default) takes it from the first strong character (a right-to-left script gives 'rtl', anything else 'ltr'); 'ltr'/'rtl' force it. On a forward it orients the note.",
+     "enum": [
+      "auto",
+      "ltr",
+      "rtl"
+     ],
+     "type": "string"
+    },
+    "forward_message_id": {
+     "default": null,
+     "description": "Set to a Gmail message ID to forward that message instead of composing a new one. The original subject, body, and (optionally) attachments are carried over; 'body' becomes an optional note prepended to the forward.",
+     "type": "string"
+    },
+    "from_email": {
+     "default": null,
+     "description": "Optional 'Send As' alias email address. Must be configured in Gmail settings (Settings > Accounts > Send mail as). If not provided, uses the authenticated user's email.",
+     "type": "string"
+    },
+    "from_name": {
+     "default": null,
+     "description": "Optional sender display name (e.g., 'Peter Hartree'). If provided, the From header will be formatted as 'Name <email>'.",
+     "type": "string"
+    },
+    "in_reply_to": {
+     "default": null,
+     "description": "Optional RFC Message-ID to explicitly reply to a specific message (e.g., '<message123@gmail.com>'). Omit to reply to the latest eligible message in thread_id.",
+     "type": "string"
+    },
+    "include_forwarded_attachments": {
+     "default": true,
+     "description": "When forwarding, whether to include the original message's attachments. Ignored unless forward_message_id is set.",
+     "type": "boolean"
+    },
+    "include_signature": {
+     "default": true,
+     "description": "Whether to append the Gmail signature from Settings > Signature when available. Defaults to true.",
+     "type": "boolean"
+    },
+    "priority": {
+     "default": "normal",
+     "description": "'high' or 'low' sets the Importance/X-Priority headers that Outlook, Apple Mail and Thunderbird flag; Gmail ignores them. 'normal' adds none.",
+     "enum": [
+      "high",
+      "normal",
+      "low"
+     ],
+     "type": "string"
+    },
+    "quote_original": {
+     "default": false,
+     "description": "Whether to include the message being replied to as a quoted original. Only has an effect when thread_id is provided. Defaults to false.",
+     "type": "boolean"
+    },
+    "references": {
+     "default": null,
+     "description": "Optional Message-ID ancestry chain. Normally omit when thread_id is provided; the server derives the chain through the selected reply target.",
+     "type": "string"
+    },
+    "reply_all": {
+     "default": false,
+     "description": "Whether to derive reply-all recipients from the thread: To = the sender being replied to, Cc = the other participants, excluding the authenticated account and from_email. Requires thread_id. Explicit to/cc win; when cc is omitted the sender being replied to is added to the derived Cc if they are not already in To. Defaults to false.",
+     "type": "boolean"
+    },
+    "subject": {
+     "default": null,
+     "description": "Email subject. Required for a new message. Optional when replying with thread_id (inherits the parent message's subject, adding 'Re:' only if absent) or when forwarding (defaults to 'Fwd: <original subject>').",
+     "type": "string"
+    },
+    "thread_id": {
+     "default": null,
+     "description": "Optional Gmail thread ID to reply within. When in_reply_to is omitted, replies to the latest non-draft, non-trash message with an RFC Message-ID.",
+     "type": "string"
+    },
+    "to": {
+     "default": null,
+     "description": "Recipient email address. Optional when replying with reply_all=True, which derives it from the thread.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "name": "draft_gmail_message",
+  "title": "Draft Gmail Message",
+  "description": "Creates a draft email in the user's Gmail account. Supports new, reply, and forward\ndrafts with optional attachments. Supports Gmail's \"Send As\" feature to draft from\nconfigured alias addresses.\n\nTo save a forward as a draft for review, pass forward_message_id. The original\nsubject, body (quoted with a \"Forwarded message\" header), and attachments are\ncarried over. In forward mode, body (if any) is prepended as a note, subject is\noptional, and threading, reply, and signature options do not apply.\n\nSCHEDULED SEND IS NOT AVAILABLE. Gmail's REST API exposes no send-time\nparameter; the Schedule send feature is web-UI only, and a message cannot be\nplaced in the Scheduled folder through the API. Do not claim a message was\nscheduled. To deliver at a chosen time, create a draft with\ndraft_gmail_message. An external scheduler must retain the message data to\ncreate and send a new message via send_gmail_message then, or call\nusers.drafts.send with the draft ID returned by draft_gmail_message.\nAlternatively, let the user schedule the draft in the Gmail UI.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "attachments": {
+     "default": null,
+     "description": "Optional list of attachments. Each can have: 'url' (fetch from URL — works with MCP attachment URLs from get_drive_file_download_url / get_gmail_attachment_content), OR 'path' (file path, auto-encodes), OR 'content' (standard base64, not urlsafe) + 'filename'. Optional 'mime_type'. Optional 'content_id' (string) makes the attachment inline-rendered: it lands in a multipart/related part with `Content-ID: <content_id>` and `Content-Disposition: inline`, and the HTML body can reference it via `<img src=\"cid:<content_id>\">` (RFC 2392). Without `content_id` the attachment is a regular multipart/mixed attachment.",
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "bcc": {
+     "default": null,
+     "description": "Optional BCC email address.",
+     "type": "string"
+    },
+    "body": {
+     "default": null,
+     "description": "Email body. Required unless forwarding, where it becomes an optional note prepended above the quoted original.",
+     "type": "string"
+    },
+    "body_format": {
+     "default": "plain",
+     "description": "Email body format. Use 'plain' for plaintext or 'html' for HTML content. With 'html', write real markup; an entity-escaped body ('&lt;div&gt;') is rejected.",
+     "enum": [
+      "plain",
+      "html"
+     ],
+     "type": "string"
+    },
+    "cc": {
+     "default": null,
+     "description": "Optional CC email address.",
+     "type": "string"
+    },
+    "direction": {
+     "default": "auto",
+     "description": "Base text direction of the body. 'auto' (default) takes it from the first strong character (a right-to-left script gives 'rtl', anything else 'ltr'); 'ltr'/'rtl' force it. On a forward it orients the note.",
+     "enum": [
+      "auto",
+      "ltr",
+      "rtl"
+     ],
+     "type": "string"
+    },
+    "forward_message_id": {
+     "default": null,
+     "description": "Set to a Gmail message ID to save a forward of that message as a draft for review. The original subject, body, and (optionally) attachments are carried over; 'body' becomes an optional note prepended to the forward.",
+     "type": "string"
+    },
+    "from_email": {
+     "default": null,
+     "description": "Optional 'Send As' alias email address. Must be configured in Gmail settings (Settings > Accounts > Send mail as). If not provided, uses the account's default Send As address, falling back to the authenticated user's email when Gmail returns no usable Send-As entry or settings access is not authorized.",
+     "type": "string"
+    },
+    "from_name": {
+     "default": null,
+     "description": "Optional sender display name (e.g., 'Peter Hartree'). If provided, the From header will be formatted as 'Name <email>'.",
+     "type": "string"
+    },
+    "in_reply_to": {
+     "default": null,
+     "description": "Optional RFC Message-ID to explicitly reply to a specific message (e.g., '<message123@gmail.com>'). Omit to reply to the latest eligible message in thread_id.",
+     "type": "string"
+    },
+    "include_forwarded_attachments": {
+     "default": true,
+     "description": "When forwarding, whether to include the original message's attachments. Ignored unless forward_message_id is set.",
+     "type": "boolean"
+    },
+    "include_signature": {
+     "default": true,
+     "description": "Whether to append the Gmail signature from Settings > Signature when available. Defaults to true.",
+     "type": "boolean"
+    },
+    "priority": {
+     "default": "normal",
+     "description": "'high' or 'low' sets the Importance/X-Priority headers that Outlook, Apple Mail and Thunderbird flag; Gmail ignores them. 'normal' adds none.",
+     "enum": [
+      "high",
+      "normal",
+      "low"
+     ],
+     "type": "string"
+    },
+    "quote_original": {
+     "default": false,
+     "description": "Whether to include the original message as a quoted reply. Only has an effect when thread_id is provided. Defaults to false.",
+     "type": "boolean"
+    },
+    "references": {
+     "default": null,
+     "description": "Optional Message-ID ancestry chain. Normally omit when thread_id is provided; the server derives the chain through the selected reply target.",
+     "type": "string"
+    },
+    "reply_all": {
+     "default": false,
+     "description": "Whether to derive reply-all recipients from the thread: To = the sender being replied to, Cc = the other participants, excluding the authenticated account and from_email. Requires thread_id. Explicit to/cc win; when cc is omitted the sender being replied to is added to the derived Cc if they are not already in To. Defaults to false.",
+     "type": "boolean"
+    },
+    "subject": {
+     "default": null,
+     "description": "Email subject. Required for a new draft. Optional when replying with thread_id (inherits the parent message's subject, adding 'Re:' only if absent) or when forwarding (then defaults to 'Fwd: <original subject>').",
+     "type": "string"
+    },
+    "thread_id": {
+     "default": null,
+     "description": "Optional Gmail thread ID to reply within. When in_reply_to is omitted, replies to the latest non-draft, non-trash message with an RFC Message-ID.",
+     "type": "string"
+    },
+    "to": {
+     "default": null,
+     "description": "Optional recipient email address.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "name": "get_gmail_thread_content",
+  "title": "Get Gmail Thread Content",
+  "description": "Retrieves the complete content of a Gmail conversation thread, including all messages.\n\nOptionally also returns structured ownership analysis so a caller can\ndetermine who sent the last message and who owes whom a response without\nre-parsing the formatted string or making a second tool call.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "body_format": {
+     "default": "text",
+     "description": "Body output format. 'text' (default) returns plaintext (HTML converted to text as fallback). 'html' returns the raw HTML body as-is without conversion. 'raw' fetches each message's full raw MIME content and returns the base64url-decoded body.",
+     "enum": [
+      "text",
+      "html",
+      "raw"
+     ],
+     "type": "string"
+    },
+    "include_analysis": {
+     "default": false,
+     "description": "When True, the return value is a dict with both the formatted thread content AND structured ownership analysis (last sender, ball-in-court verdict, per-sender message counts, participants). Defaults to False, in which case the existing string return shape is preserved.",
+     "type": "boolean"
+    },
+    "include_links": {
+     "default": false,
+     "description": "When True, append a LINKS section listing the http(s) URLs from the HTML body that the text output omits. Only applies to body_format='text'.",
+     "type": "boolean"
+    },
+    "thread_id": {
+     "description": "The unique ID of the Gmail thread to retrieve.",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "thread_id"
+   ]
+  }
+ },
+ {
+  "name": "get_gmail_threads_content_batch",
+  "title": "Get Gmail Threads Content Batch",
+  "description": "Retrieves the content of multiple Gmail threads in a single batch request.\nSupports up to 25 threads per batch to prevent SSL connection exhaustion.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "body_format": {
+     "default": "text",
+     "description": "Body output format. 'text' (default) returns plaintext (HTML converted to text as fallback). 'html' returns the raw HTML body as-is without conversion. 'raw' fetches each message's full raw MIME content and returns the base64url-decoded body.",
+     "enum": [
+      "text",
+      "html",
+      "raw"
+     ],
+     "type": "string"
+    },
+    "include_links": {
+     "default": false,
+     "description": "When True, append a LINKS section listing the http(s) URLs from the HTML body that the text output omits. Only applies to body_format='text'.",
+     "type": "boolean"
+    },
+    "thread_ids": {
+     "description": "A list of Gmail thread IDs to retrieve. The function will automatically batch requests in chunks of 25.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object",
+   "required": [
+    "thread_ids"
+   ]
+  }
+ },
+ {
+  "name": "list_gmail_labels",
+  "title": "List Gmail Labels",
+  "description": "Lists labels in the user's Gmail account.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "compact": {
+     "default": false,
+     "description": "Return minimal JSON {\"count\", \"labels\": [{\"id\", \"name\"}]}\nsorted by name, instead of the formatted text list. For callers\nthat parse the result, e.g. a label cache refresh.",
+     "type": "boolean"
+    },
+    "include_system": {
+     "default": true,
+     "description": "Include Gmail system labels (INBOX, SENT, ...).\nSet False to return user labels only.",
+     "type": "boolean"
+    },
+    "prefix": {
+     "default": null,
+     "description": "Return only labels whose name starts with this\nexact (case-sensitive) string. users.labels.list accepts no filter,\nso the full list is fetched and narrowed here: this shrinks what the\ncaller receives, not the API call.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "name": "manage_gmail_label",
+  "title": "Manage Gmail Label",
+  "description": "Manages Gmail labels: create, update, or delete labels.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "Action to perform on the label.",
+     "enum": [
+      "create",
+      "update",
+      "delete"
+     ],
+     "type": "string"
+    },
+    "background_color": {
+     "default": null,
+     "description": "Label background color as a hex string, e.g. \"#fb4c2f\". Set together with text_color; Gmail requires both. Gmail accepts only its own palette, and an unsupported value is rejected before the request. Colors apply to user labels, not system labels.",
+     "type": "string"
+    },
+    "clear_color": {
+     "default": false,
+     "description": "On update, remove the label's current color. Cannot be combined with background_color or text_color.",
+     "type": "boolean"
+    },
+    "label_id": {
+     "default": null,
+     "description": "Label ID. Required for update and delete operations.",
+     "type": "string"
+    },
+    "label_list_visibility": {
+     "default": null,
+     "description": "Whether the label is shown in the label list. Defaults to \"labelShow\" on create. On update, omitting it keeps the label's current setting.",
+     "enum": [
+      "labelShow",
+      "labelShowIfUnread",
+      "labelHide"
+     ],
+     "type": "string"
+    },
+    "message_list_visibility": {
+     "default": null,
+     "description": "Whether the label's messages are shown in the message list. Defaults to \"show\" on create. On update, omitting it keeps the label's current setting.",
+     "enum": [
+      "show",
+      "hide"
+     ],
+     "type": "string"
+    },
+    "name": {
+     "default": null,
+     "description": "Label name. Required for create, optional for update.",
+     "type": "string"
+    },
+    "text_color": {
+     "default": null,
+     "description": "Label text color as a hex string, e.g. \"#ffffff\". Set together with background_color. Same palette. On update, omitting both keeps the label's current color.",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "list_gmail_filters",
+  "title": "List Gmail Filters",
+  "description": "Lists all Gmail filters configured in the user's mailbox.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "type": "object"
+  }
+ },
+ {
+  "name": "manage_gmail_filter",
+  "title": "Manage Gmail Filter",
+  "description": "Manages Gmail filters: create, delete, update, and apply to existing mail.\n\n- update: Gmail has no filter update API, so the filter is recreated (new\n  one first, then the old one is deleted) and its ID changes. A passed\n  criteria or filter_action replaces that whole object; omit one to keep\n  the old filter's.\n- apply: runs a filter's label actions on mail ALREADY in the mailbox\n  (Gmail filters only act on new mail). Only matching messages change,\n  not whole conversations as in the web UI. Use filter_id, or criteria +\n  filter_action for an ad-hoc run. Forwarding is never applied. Use\n  dry_run=true first to see the search query and the match count.\n  Needs the gmail.modify scope in addition to gmail.settings.basic.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "\"create\", \"delete\", \"update\" or \"apply\".",
+     "type": "string"
+    },
+    "criteria": {
+     "additionalProperties": true,
+     "default": null,
+     "description": "Filter criteria object (required for create; optional for update/apply).",
+     "type": "object"
+    },
+    "dry_run": {
+     "default": false,
+     "description": "apply only: count matches without changing anything.",
+     "type": "boolean"
+    },
+    "filter_action": {
+     "additionalProperties": true,
+     "default": null,
+     "description": "Filter action object (required for create; optional for update/apply). Named 'filter_action' to avoid shadowing the 'action' parameter.",
+     "type": "object"
+    },
+    "filter_id": {
+     "default": null,
+     "description": "ID of the filter (required for delete and update; optional for apply).",
+     "type": "string"
+    },
+    "max_messages": {
+     "default": 5000,
+     "description": "apply only: safety cap on messages changed (default 5000).",
+     "type": "integer"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "modify_gmail_message_labels",
+  "title": "Modify Gmail Message Labels",
+  "description": "Adds or removes labels from a Gmail message.\nTo archive an email, remove the INBOX label.\nTo delete an email, add the TRASH label.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "add_label_ids": {
+     "default": null,
+     "description": "List of label IDs to add to the message.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "message_id": {
+     "description": "The ID of the message to modify.",
+     "type": "string"
+    },
+    "remove_label_ids": {
+     "default": null,
+     "description": "List of label IDs to remove from the message.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object",
+   "required": [
+    "message_id"
+   ]
+  }
+ },
+ {
+  "name": "batch_modify_gmail_message_labels",
+  "title": "Batch Modify Gmail Message Labels",
+  "description": "Adds or removes labels on many Gmail messages, or on every message of whole\nconversations via thread_ids.\n\nmessage_ids are sent in one users.messages.batchModify call (Gmail accepts\nup to 1000 ids per call). That endpoint returns no per-message result and\nsilently ignores ids it does not recognise, so by default the messages are\nread back afterwards to report which ids actually changed.\n\nthread_ids are modified one at a time with users.threads.modify, e.g.\narchive a conversation with remove_label_ids=[\"INBOX\"] or mark it read with\nremove_label_ids=[\"UNREAD\"]. Each thread reports its own outcome.\nmessage_ids and thread_ids can be combined; at least one is required, as is\nat least one of add_label_ids or remove_label_ids.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "add_label_ids": {
+     "default": null,
+     "description": "Label IDs to add.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "message_ids": {
+     "default": null,
+     "description": "Message IDs to modify.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "remove_label_ids": {
+     "default": null,
+     "description": "Label IDs to remove.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "thread_ids": {
+     "default": null,
+     "description": "Thread (conversation) IDs to modify.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "verify": {
+     "default": true,
+     "description": "Read message_ids back and report per-id outcomes, at the\ncost of one extra read per id (batched 25 at a time). Set False for\nvery large sweeps where an unverified result is acceptable. Has no\neffect on thread_ids, which always report per thread.",
+     "type": "boolean"
+    }
+   },
+   "type": "object"
+  }
+ }
+]
