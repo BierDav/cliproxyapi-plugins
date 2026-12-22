@@ -39,7 +39,7 @@ func newPlugin() *framework.Plugin {
   gateway is the reference: its tools are the `mcp__cliproxy__<server>__*`
   tools available to agents (load their schemas with ToolSearch; never call
   them, they act on real accounts). Tools the connectors hide
-  (`internal/mcpgateway/connectors.go`, "hiddenTools") are not ported.
+  (the `*HiddenTools` lists in `internal/mcpgateway/connectors.go`) are not ported.
 - The former hub tools move into the domain servers under their current tool
   names, for example `hub__mail_changes` becomes `mail__mail_changes`.
 - Tool handlers get the host callback ID with `mcpserver.CallbackID(ctx)` for
