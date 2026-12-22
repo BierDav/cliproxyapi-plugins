@@ -496,7 +496,7 @@ func newPlugin() *framework.Plugin {
 				{Name: "homeserver", Type: pluginapi.ConfigFieldTypeString, Description: "Client API base URL of the homeserver accounts sign in at (for example https://matrix.example.org)."},
 				{Name: "public_base_url", Type: pluginapi.ConfigFieldTypeString, Description: "Origin the dashboard is opened on (for example https://ai.example.com). The homeserver's sign-in returns there."},
 				{Name: "device_id", Type: pluginapi.ConfigFieldTypeString, Description: "Device id a sign-in binds the login to. Empty keeps the linked account's device, or creates one."},
-				{Name: "user_id", Type: pluginapi.ConfigFieldTypeString, Description: "Linked account the tools act as when several are linked. Empty uses the first."},
+				{Name: "user_id", Type: pluginapi.ConfigFieldTypeString, Description: "Linked account the tools act as when several are linked. Empty uses the most recently linked one."},
 				{Name: "state_dir", Type: pluginapi.ConfigFieldTypeString, Default: cfg.StateDir, Description: "Persistent directory for the encrypted Matrix stores (E2EE keys) and the sync progress. One process per directory."},
 				{Name: "store_pepper", Type: pluginapi.ConfigFieldTypeString, Description: "Secret (32+ characters) the store passphrases derive from. Empty generates one in state_dir."},
 				{Name: "initial_sync", Type: pluginapi.ConfigFieldTypeString, Default: cfg.InitialSync, Description: "How a new device receives its rooms: window (a few rooms at a time), full (one initial sync) or pause."},

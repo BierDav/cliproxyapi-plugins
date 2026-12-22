@@ -44,7 +44,6 @@ jobs:
           name: ${{ matrix.plugin }}-${{ matrix.runner }}
           path: out/
           if-no-files-found: error
-          retention-days: 1
 
   # Every main commit that passes becomes a release with the built libraries,
   # so a deployment can pin and download them instead of compiling. The tag
