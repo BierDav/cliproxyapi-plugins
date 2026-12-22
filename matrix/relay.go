@@ -575,8 +575,13 @@ func (r *relay) filterID(ro *rollout, headers http.Header, definition any) (stri
 // withoutPending is the filter for syncs while rooms are missing: it leaves
 // those rooms out.
 func withoutPending(ro *rollout) any {
+	// not_rooms must be an array: homeservers such as Conduit (Ruma) reject null.
+	notRooms := ro.pending
+	if notRooms == nil {
+		notRooms = []string{}
+	}
 	return map[string]any{"room": map[string]any{
-		"not_rooms": ro.pending,
+		"not_rooms": notRooms,
 		"timeline":  map[string]any{"limit": timelineLimit},
 		"state":     map[string]any{"lazy_load_members": true},
 	}}
