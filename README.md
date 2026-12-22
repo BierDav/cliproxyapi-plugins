@@ -19,6 +19,7 @@ all of them are built on the shared framework:
 | [`google/`](google) | `cliproxyapi-google.so` | MCP server `google`: Gmail, Calendar and Contacts of a linked Google account |
 | [`googlehome/`](googlehome) | `cliproxyapi-googlehome.so` | MCP server `googlehome`: Google Home devices (Rust library) |
 | [`matrix/`](matrix) | `cliproxyapi-matrix.so` | MCP server `matrix`: a linked Matrix account with end-to-end encryption (Rust library) |
+| [`sentry/`](sentry) | `cliproxyapi-sentry.so` | MCP server `sentry`: issues, events, releases and replays of any number of linked Sentry accounts, on sentry.io and self-hosted servers |
 | [`framework/`](framework) | | shared plugin runtime |
 
 ## Framework
