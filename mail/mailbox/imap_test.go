@@ -229,6 +229,20 @@ func TestIMAPAccountGuards(t *testing.T) {
 	_ = created
 }
 
+// When the new draft cannot be found after APPEND, the result says it was
+// saved and points to list_drafts instead of a made-up ID.
+func TestIMAPCreateDraftWithoutUIDPointsToListDrafts(t *testing.T) {
+	e := newEnv(t)
+	e.imap.failSearch.Store(true)
+	out := e.ok("create_draft", map[string]any{"account": "uni", "to": []string{"bob@example.org"}, "subject": "D", "body": "B"})
+	if out != "Draft created. Draft ID: unknown (the draft was saved; find its ID with list_drafts)" {
+		t.Fatalf("create_draft = %s", out)
+	}
+	if n := len(e.imap.mailbox(t, "Drafts").Messages); n != 1 {
+		t.Fatalf("Drafts holds %d messages", n)
+	}
+}
+
 func TestIMAPOrganize(t *testing.T) {
 	e := newEnv(t)
 	a := e.imap.add(t, "INBOX", "Bob <bob@example.org>", "Newsletter one", "Content-Type: text/plain\r\nList-Unsubscribe: <https://example.org/unsub>\r\n\r\nHi\r\n")

@@ -11,12 +11,14 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -57,6 +59,8 @@ type fakeIMAP struct {
 	user    *memory.User
 	port    int
 	nextUID uint32
+	// failSearch makes every SEARCH fail.
+	failSearch *atomic.Bool
 }
 
 func newFakeIMAP(t *testing.T, cert tls.Certificate) *fakeIMAP {
@@ -78,37 +82,54 @@ func newFakeIMAP(t *testing.T, cert tls.Certificate) *fakeIMAP {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := imapserver.New(unseenBackend{be})
+	failSearch := &atomic.Bool{}
+	s := imapserver.New(unseenBackend{be, failSearch})
 	s.AllowInsecureAuth = true
 	s.ErrorLog = discardLogger{}
 	go func() { _ = s.Serve(listener) }()
 	t.Cleanup(func() { _ = s.Close() })
-	return &fakeIMAP{user: user, port: listener.Addr().(*net.TCPAddr).Port, nextUID: 100}
+	return &fakeIMAP{user: user, port: listener.Addr().(*net.TCPAddr).Port, nextUID: 100, failSearch: failSearch}
 }
 
 // unseenBackend makes STATUS UNSEEN count unseen messages (the memory
-// backend always answers 0).
-type unseenBackend struct{ be *memory.Backend }
+// backend always answers 0), and fails SEARCH while failSearch is set.
+type unseenBackend struct {
+	be         *memory.Backend
+	failSearch *atomic.Bool
+}
 
 func (b unseenBackend) Login(ci *imap.ConnInfo, username, password string) (backend.User, error) {
 	u, err := b.be.Login(ci, username, password)
 	if err != nil {
 		return nil, err
 	}
-	return unseenUser{u}, nil
+	return unseenUser{u, b.failSearch}, nil
 }
 
-type unseenUser struct{ backend.User }
+type unseenUser struct {
+	backend.User
+	failSearch *atomic.Bool
+}
 
 func (u unseenUser) GetMailbox(name string) (backend.Mailbox, error) {
 	mb, err := u.User.GetMailbox(name)
 	if err != nil {
 		return nil, err
 	}
-	return unseenMailbox{mb}, nil
+	return unseenMailbox{mb, u.failSearch}, nil
 }
 
-type unseenMailbox struct{ backend.Mailbox }
+type unseenMailbox struct {
+	backend.Mailbox
+	failSearch *atomic.Bool
+}
+
+func (m unseenMailbox) SearchMessages(uid bool, criteria *imap.SearchCriteria) ([]uint32, error) {
+	if m.failSearch.Load() {
+		return nil, errors.New("search unavailable")
+	}
+	return m.Mailbox.SearchMessages(uid, criteria)
+}
 
 func (m unseenMailbox) Status(items []imap.StatusItem) (*imap.MailboxStatus, error) {
 	st, err := m.Mailbox.Status(items)
