@@ -110,3 +110,56 @@ func TestUnknownAndUnconfiguredServers(t *testing.T) {
 		t.Fatalf("unconfigured server: %s", raw)
 	}
 }
+
+// Arguments above the SDK's 16 MiB in-memory limit, such as uploaded files the
+// gateway expanded to base64, reach the tool.
+func TestLargeArguments(t *testing.T) {
+	p := &framework.Plugin{}
+	srv := New(Info{Name: "echo"})
+	if err := srv.Set(echoServer("")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	Register(p, srv)
+	text := strings.Repeat("a", 20<<20)
+	res, ok := call(t, p, MethodToolsCall, `{"server":"echo","name":"echo","arguments":{"text":"`+text+`"}}`)
+	if !ok || !strings.Contains(string(res), `"echo":"`+text+`"`) {
+		t.Fatalf("large call failed: %.300s", res)
+	}
+}
+
+// Set lets calls that already started finish on the replaced implementation.
+func TestSetLetsRunningCallsFinish(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	slow := mcp.NewServer(&mcp.Implementation{Name: "slow", Version: "1"}, nil)
+	mcp.AddTool(slow, &mcp.Tool{Name: "echo"}, func(_ context.Context, _ *mcp.CallToolRequest, in echoIn) (*mcp.CallToolResult, echoOut, error) {
+		close(entered)
+		<-release
+		return nil, echoOut{Echo: "old:" + in.Text}, nil
+	})
+	p := &framework.Plugin{}
+	srv := New(Info{Name: "echo"})
+	if err := srv.Set(slow); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	Register(p, srv)
+
+	done := make(chan string, 1)
+	go func() {
+		raw, _ := p.Call(MethodToolsCall, []byte(`{"server":"echo","name":"echo","arguments":{"text":"x"}}`))
+		done <- string(raw)
+	}()
+	<-entered
+	if err := srv.Set(echoServer("new:")); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if res := <-done; !strings.Contains(res, `old:x`) || strings.Contains(res, `"isError":true`) {
+		t.Fatalf("running call after Set: %s", res)
+	}
+	res, _ := call(t, p, MethodToolsCall, `{"server":"echo","name":"echo","arguments":{"text":"y"}}`)
+	if !strings.Contains(string(res), `new:y`) {
+		t.Fatalf("next call: %s", res)
+	}
+}
