@@ -10,4 +10,9 @@ __pycache__/
 /make/cliproxyapi-make
 /claude-voice/cliproxyapi-claude-voice
 /github-actions/cliproxyapi-github-actions
+/library/cliproxyapi-library
+/moodle/cliproxyapi-moodle
+/hub/cliproxyapi-hub
+/mail/cliproxyapi-mail
+/google/cliproxyapi-google
 /.cv-host/

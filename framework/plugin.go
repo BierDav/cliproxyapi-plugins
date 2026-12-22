@@ -62,6 +62,16 @@ type Capabilities struct {
 	ExecutorModelScope    pluginapi.ExecutorModelScope `json:"executor_model_scope"`
 	ExecutorInputFormats  []string                     `json:"executor_input_formats"`
 	ExecutorOutputFormats []string                     `json:"executor_output_formats"`
+	// MCPServers are MCP servers the plugin serves through the host's MCP
+	// gateway (CLIProxyAPI fork patch "plugin-mcp"); see package mcpserver.
+	MCPServers []MCPServerInfo `json:"mcp_servers,omitempty"`
+}
+
+// MCPServerInfo declares one MCP server in the registration.
+type MCPServerInfo struct {
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // Registration is the result of plugin.register and plugin.reconfigure.
