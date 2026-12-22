@@ -295,9 +295,10 @@ func callTool(t *testing.T, name string, args string) (string, bool) {
 func TestToolCallsUseTheLinkedAccount(t *testing.T) {
 	g := installGoogle(t)
 	installHost(t, map[string]string{
-		"mcp-google-zed-example.com.json": `{"type":"mcp-google","email":"zed@example.com","refresh_token":"rt-zed"}`,
-		"mcp-google-ann-example.com.json": `{"type":"mcp-google","email":"ann@example.com","refresh_token":"rt-ann","client_id":"own","client_secret":"own-secret"}`,
-		"github-actions-x.json":           `{"type":"github-actions","login":"x","token":"t"}`,
+		// zed sorts first by name, but ann was linked last and wins.
+		"mcp-google-a-zed-example.com.json": `{"type":"mcp-google","email":"zed@example.com","refresh_token":"rt-zed","linked_at":"2026-01-01T00:00:00Z"}`,
+		"mcp-google-b-ann-example.com.json": `{"type":"mcp-google","email":"ann@example.com","refresh_token":"rt-ann","client_id":"own","client_secret":"own-secret","linked_at":"2026-02-01T00:00:00Z"}`,
+		"github-actions-x.json":             `{"type":"github-actions","login":"x","token":"t"}`,
 	})
 	setConfig(t, goodConfig)
 	text, isErr := callTool(t, "list_calendars", `{}`)
