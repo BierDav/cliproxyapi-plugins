@@ -173,7 +173,7 @@ func TestDownloadReturnsLinkInsteadOfFile(t *testing.T) {
 	}
 
 	for args, wantName := range map[string]string{"../../x": "_.._x.epub", "a.pdf": "a.pdf"} {
-		if out, _ = call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:1", "filename": args}); out.Filename != wantName {
+		if out, _ = call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:1", "filename": args}); out.Filename != wantName || out.MediaType != "application/epub+zip" {
 			t.Errorf("filename %q became %q", args, out.Filename)
 		}
 	}
