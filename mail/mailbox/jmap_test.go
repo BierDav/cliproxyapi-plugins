@@ -87,7 +87,8 @@ func (f *fakeJMAP) id(prefix string) string {
 func (f *fakeJMAP) add(e fjEmail) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	e.ID = f.id("e")
+	// Not "e1": tests search output for IDs, and it also has random hex.
+	e.ID = f.id("msg")
 	if e.ThreadID == "" {
 		e.ThreadID = "t-" + e.ID
 	}
@@ -295,7 +296,7 @@ func (f *fakeJMAP) method(name string, args map[string]any, created map[string]s
 				var e fjEmail
 				raw, _ := json.Marshal(obj)
 				_ = json.Unmarshal(raw, &e)
-				e.ID = f.id("e")
+				e.ID = f.id("msg")
 				e.ThreadID, e.BlobID, e.ReceivedAt = "t-"+e.ID, "blob-"+e.ID, testNow.Add(time.Duration(f.next)*time.Second).Format(time.RFC3339)
 				f.blobs[e.BlobID] = []byte("Subject: " + e.Subject + "\r\n")
 				f.emails[e.ID] = &e
