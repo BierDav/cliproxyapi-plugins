@@ -28,11 +28,12 @@ func newPlugin() *framework.Plugin {
 
   | Plugin | Server | Replaces |
   | --- | --- | --- |
-  | `google/` | `google` | workspace-mcp connector, hub `contacts_*` |
-  | `mail/` | `mail` | mailbox-mcp connector, hub `mail_changes` |
-  | `moodle/` | `moodle` | Moodle-MCP connector, hub `moodle_*` |
+  | `google/` | `google` | workspace-mcp connector |
+  | `mail/` | `mail` | mailbox-mcp connector |
+  | `moodle/` | `moodle` | Moodle-MCP connector |
   | `googlehome/` | `googlehome` | ghome connector |
   | `matrix/` | `matrix` | matrix-mcp deployment and connector |
+  | `hub/` | `hub` | the gateway's in-process hub tools (`mail_changes`, `contacts_*`, `moodle_*`) |
 
 - Keep the tool names, input schemas and result shapes of the tools the
   gateway exposes today, as far as the new implementation allows. The live
@@ -40,8 +41,10 @@ func newPlugin() *framework.Plugin {
   tools available to agents (load their schemas with ToolSearch; never call
   them, they act on real accounts). Tools the connectors hide
   (the `*HiddenTools` lists in `internal/mcpgateway/connectors.go`) are not ported.
-- The former hub tools move into the domain servers under their current tool
-  names, for example `hub__mail_changes` becomes `mail__mail_changes`.
+- The hub tools keep their `hub__*` names in their own plugin: the Prism
+  Android app and client scripts call them. The hub plugin links no accounts;
+  it reads the `mcp-google`, `mcp-mailbox` and `mcp-moodle` credentials the
+  other plugins link.
 - Tool handlers get the host callback ID with `mcpserver.CallbackID(ctx)` for
   host callbacks (`framework.Host`).
 - Each tool call bounds its own work where the old implementation did (hub
@@ -64,8 +67,8 @@ never plugin configuration:
   | `mcp-googlehome` | `email`, `master_token`, `linked_at` |
   | `mcp-matrix` | `homeserver`, `user_id`, `device_id`, `access_token`, `linked_at` |
 
-  Other plugins may read these types: `mail_changes` reads `mcp-google` for
-  Gmail.
+  Other plugins may read these types: the hub plugin reads `mcp-google`,
+  `mcp-mailbox` and `mcp-moodle`.
 - Read accounts on every tool call with `framework.Accounts[T](host, type)`, so
   linking or removing an account takes effect without a reload.
 - Link accounts like `github-actions/` does: declare the auth provider and
