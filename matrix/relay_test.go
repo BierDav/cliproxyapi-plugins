@@ -55,6 +55,16 @@ func (f *fakeHomeserver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(map[string]any{"joined_rooms": f.rooms})
 	case path == "/_matrix/client/v3/user/@alice:example.org/filter" && r.Method == http.MethodPost:
 		body, _ := io.ReadAll(r.Body)
+		// Like Ruma, reject a not_rooms that is not an array.
+		var def struct {
+			Room map[string]json.RawMessage `json:"room"`
+		}
+		_ = json.Unmarshal(body, &def)
+		if notRooms, ok := def.Room["not_rooms"]; ok && !strings.HasPrefix(string(notRooms), "[") {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"errcode":"M_BAD_JSON","error":"not_rooms must be an array"}`)
+			return
+		}
 		f.mu.Lock()
 		id := fmt.Sprintf("f%d", len(f.filters))
 		f.filters[id] = body
@@ -298,6 +308,25 @@ func TestRelayResumesRolloutAfterRestart(t *testing.T) {
 	_, body = get(t, second.base, "/_matrix/client/v3/sync?since="+url.QueryEscape(gap))
 	if rooms := joinedRooms(body); len(rooms) != 2 {
 		t.Fatalf("resumed window = %v", rooms)
+	}
+}
+
+// With no more rooms than one window, the initial sync filter still leaves
+// out an empty array of rooms, never null.
+func TestRelayInitialSyncWithFewRoomsSendsArray(t *testing.T) {
+	hs := newFakeHomeserver(t, 3)
+	upstream := httptest.NewServer(hs)
+	defer upstream.Close()
+	tr := startTestRelay(t, upstream.URL, t.TempDir(), syncWindow)
+
+	status, body := get(t, tr.base, "/_matrix/client/v3/sync?timeout=0")
+	if status != http.StatusOK || body["next_batch"] != "s1" {
+		t.Fatalf("initial sync: %d %v", status, body)
+	}
+	filter := hs.filter(t, hs.lastSync().Get("filter"))
+	notRooms, ok := filter["room"].(map[string]any)["not_rooms"].([]any)
+	if !ok || len(notRooms) != 0 {
+		t.Fatalf("not_rooms = %#v", filter["room"].(map[string]any)["not_rooms"])
 	}
 }
 
