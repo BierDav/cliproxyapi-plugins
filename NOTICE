@@ -28,3 +28,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+The MCP server plugins include code derived from other projects, each under
+the MIT license. Their notices and license texts are in the plugin
+directories:
+
+- moodle/NOTICE: Moodle-MCP (https://github.com/Faixiang/Moodle-MCP)
+- mail/NOTICE: mailbox-mcp (https://github.com/jgalea/mailbox-mcp)
+- google/NOTICE: workspace-mcp (https://github.com/taylorwilsdon/google_workspace_mcp)
+- googlehome/ghome/NOTICE.md and googlehome/ghome/LICENSE: google-home-cli
+- matrix/NOTICE and matrix/rust/vendor/matrix-mcp/LICENSE: matrix-mcp
+  (https://github.com/jlxq0/matrix-mcp)

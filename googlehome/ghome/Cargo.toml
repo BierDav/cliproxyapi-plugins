@@ -1,0 +1,35 @@
+[package]
+name = "ghome-ffi"
+version = "0.10.0"
+edition = "2021"
+rust-version = "1.89"
+description = "The MCP tools of google-home-cli (ghome) as a static library with a C API, for the googlehome plugin."
+license = "MIT"
+publish = false
+
+[lib]
+name = "ghome"
+path = "src/lib.rs"
+# staticlib for the Go plugin; rlib so `cargo test` can link the unit tests.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+schemars = "1"
+# The tool definitions, results, errors and paging of `ghome mcp`, without its
+# stdio/http server and keychain (no default features). Pinned to the commit
+# of tag v0.29.0, which google-home-cli ae82aa5 builds against.
+pk-cli-core = { git = "https://github.com/piekstra/cli-common", rev = "0aa4887ae7313ae258a3283986b82d1bd4518a7b", features = ["reqwest"] }
+pk-cli-mcp = { git = "https://github.com/piekstra/cli-common", rev = "0aa4887ae7313ae258a3283986b82d1bd4518a7b" }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "http2"] }
+
+[dev-dependencies]
+pk-cli-mcp = { git = "https://github.com/piekstra/cli-common", rev = "0aa4887ae7313ae258a3283986b82d1bd4518a7b", features = ["test-util"] }
+
+[profile.release]
+# No LTO: an LTO archive carries LLVM bitcode, which cgo refuses to link. The
+# system linker drops what the plugin never calls. Panics unwind to the C
+# boundary, which turns them into errors.
+opt-level = "s"
+codegen-units = 1

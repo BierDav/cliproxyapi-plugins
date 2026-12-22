@@ -1,0 +1,11 @@
+# Build-script settings, so `cargo build` alone produces a self-contained
+# static library.
+[env]
+# libopus (audiopus_sys) is built from its bundled source and linked
+# statically, as matrix-mcp's Dockerfile does, so the plugin needs no libopus
+# on the host.
+OPUS_STATIC = "1"
+OPUS_NO_PKG = "1"
+# libopus's CMakeLists predates CMake 3.5, which CMake 4 no longer accepts
+# without this.
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"
