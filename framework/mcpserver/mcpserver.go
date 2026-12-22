@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"sync"
 
@@ -37,13 +38,31 @@ type Info struct {
 	Description string `json:"description,omitempty"`
 }
 
+// MaxMessageBytes bounds one JSON-RPC message between the bridge and a
+// server. The SDK's in-memory transport caps messages at 16 MiB, below what
+// the gateway passes on (tool arguments with uploaded files expanded to
+// base64 may reach 64 MiB), so the bridge sets its own limit.
+const MaxMessageBytes = 128 << 20
+
 // Server is one MCP server of a plugin.
 type Server struct {
 	info Info
 
-	mu      sync.Mutex
+	mu  sync.Mutex
+	gen *generation
+}
+
+// generation is one implementation set by Set. It is closed once it has been
+// replaced and its last call has returned.
+type generation struct {
 	session *mcp.ClientSession
 	server  *mcp.ServerSession
+	calls   sync.WaitGroup
+}
+
+func (g *generation) close() {
+	_ = g.session.Close()
+	_ = g.server.Close()
 }
 
 // New returns a server without tools; Set gives it its implementation.
@@ -58,41 +77,56 @@ func (s *Server) Info() Info { return s.info }
 // A nil server leaves the server without tools. Set adds a middleware to
 // server that makes CallbackID work in its handlers.
 func (s *Server) Set(server *mcp.Server) error {
-	var session *mcp.ClientSession
-	var serverSession *mcp.ServerSession
+	var next *generation
 	if server != nil {
 		server.AddReceivingMiddleware(callbackMiddleware)
-		ct, st := mcp.NewInMemoryTransports()
-		var err error
-		if serverSession, err = server.Connect(context.Background(), st, nil); err != nil {
+		ct, st := pipeTransports()
+		serverSession, err := server.Connect(context.Background(), st, nil)
+		if err != nil {
 			return fmt.Errorf("start MCP server %s: %w", s.info.Name, err)
 		}
 		client := mcp.NewClient(&mcp.Implementation{Name: "cliproxy-plugin-host", Version: "1"}, nil)
-		if session, err = client.Connect(context.Background(), ct, nil); err != nil {
+		session, err := client.Connect(context.Background(), ct, nil)
+		if err != nil {
 			_ = serverSession.Close()
 			return fmt.Errorf("connect MCP server %s: %w", s.info.Name, err)
 		}
+		next = &generation{session: session, server: serverSession}
 	}
 	s.mu.Lock()
-	oldSession, oldServer := s.session, s.server
-	s.session, s.server = session, serverSession
+	old := s.gen
+	s.gen = next
 	s.mu.Unlock()
-	if oldSession != nil {
-		_ = oldSession.Close()
-	}
-	if oldServer != nil {
-		_ = oldServer.Close()
+	if old != nil {
+		// No call can acquire old any more; close it after the running ones.
+		go func() {
+			old.calls.Wait()
+			old.close()
+		}()
 	}
 	return nil
+}
+
+// pipeTransports connects a client and a server in memory, like
+// mcp.NewInMemoryTransports, with MaxMessageBytes as the message limit.
+func pipeTransports() (client, server mcp.Transport) {
+	c1, c2 := net.Pipe()
+	return &mcp.IOTransport{Reader: c1, Writer: c1, MaxLineLength: MaxMessageBytes},
+		&mcp.IOTransport{Reader: c2, Writer: c2, MaxLineLength: MaxMessageBytes}
 }
 
 // Close stops the implementation.
 func (s *Server) Close() { _ = s.Set(nil) }
 
-func (s *Server) current() *mcp.ClientSession {
+// acquire returns the current implementation, or nil, and keeps it open
+// until release.
+func (s *Server) acquire() *generation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.session
+	if s.gen != nil {
+		s.gen.calls.Add(1)
+	}
+	return s.gen
 }
 
 // Register declares servers in p's registration and serves the host methods.
@@ -105,29 +139,34 @@ func Register(p *framework.Plugin, servers ...*Server) {
 			Name: s.info.Name, Title: s.info.Title, Description: s.info.Description,
 		})
 	}
-	lookup := func(name string) (*mcp.ClientSession, error) {
+	// lookup returns the server's current implementation; the caller must
+	// call its calls.Done when finished with it.
+	lookup := func(name string) (*generation, error) {
 		s, ok := byName[name]
 		if !ok {
 			return nil, &framework.Error{Code: "unknown_mcp_server", Message: "unknown MCP server " + name, HTTPStatus: http.StatusNotFound}
 		}
-		session := s.current()
-		if session == nil {
+		gen := s.acquire()
+		if gen == nil {
 			return nil, &framework.Error{Code: "mcp_server_unavailable", Message: "MCP server " + name + " is not configured", HTTPStatus: http.StatusServiceUnavailable}
 		}
-		return session, nil
+		return gen, nil
 	}
 	p.Handle(MethodToolsList, framework.Decode(func(req listRequest) (any, error) {
-		session, err := lookup(req.Server)
+		gen, err := lookup(req.Server)
 		if err != nil {
 			return nil, err
 		}
-		return listTools(context.Background(), session, callbackMeta(req.HostCallbackID))
+		defer gen.calls.Done()
+		return listTools(context.Background(), gen.session, callbackMeta(req.HostCallbackID))
 	}))
 	p.Handle(MethodToolsCall, framework.Decode(func(req callRequest) (any, error) {
-		session, err := lookup(req.Server)
+		gen, err := lookup(req.Server)
 		if err != nil {
 			return nil, err
 		}
+		defer gen.calls.Done()
+		session := gen.session
 		var args any
 		if len(req.Arguments) > 0 && string(req.Arguments) != "null" {
 			args = req.Arguments
