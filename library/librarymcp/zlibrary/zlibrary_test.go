@@ -32,7 +32,6 @@ type fakeEAPI struct {
 	logins     atomic.Int32
 	validKey   atomic.Value // string
 	lastSearch atomic.Value // url.Values encoded
-	cdnCookie  atomic.Value // string
 }
 
 func (f *fakeEAPI) handler() http.Handler {
@@ -93,13 +92,7 @@ func newFake(t *testing.T) (*fakeEAPI, *httptest.Server) {
 	t.Helper()
 	f := &fakeEAPI{t: t}
 	f.validKey.Store("")
-	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.cdnCookie.Store(r.Header.Get("Cookie"))
-		w.Header().Set("Content-Type", "application/pdf")
-		_, _ = io.WriteString(w, fileBody)
-	}))
-	t.Cleanup(cdn.Close)
-	f.cdnURL = cdn.URL
+	f.cdnURL = "https://cdn.example"
 	api := httptest.NewServer(f.handler())
 	t.Cleanup(api.Close)
 	return f, api
@@ -155,31 +148,38 @@ func TestGetReturnsPlainDescriptionAndNotFound(t *testing.T) {
 	}
 }
 
-func TestOpenSignsInAndDownloadsWithoutLeakingSession(t *testing.T) {
+func TestLocateSignsInWithoutLeakingSession(t *testing.T) {
 	f, api := newFake(t)
 	b, _ := New(Config{BaseURLs: []string{api.URL}, Email: "me@example.com", Password: "pw"})
-	file, err := b.Open(context.Background(), "42:abc123")
+	file, err := b.Locate(context.Background(), "42:abc123")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = file.Body.Close() }()
-	data, _ := io.ReadAll(file.Body)
 	sha, sum5 := digests()
-	if string(data) != fileBody || file.SHA256 != sha || file.MD5 != sum5 {
-		t.Fatalf("file = %+v body %q", file, data)
+	if file.URL != "https://cdn.example/dl/signed" || file.Item.Identifiers["sha256"] != sha || file.Item.Identifiers["md5"] != sum5 || file.Item.SizeBytes != 26 {
+		t.Fatalf("file = %+v", file)
 	}
-	if file.Name != "A Book - Ann Author (2001).pdf" || file.MediaType != "application/pdf" {
-		t.Fatalf("name %q type %q", file.Name, file.MediaType)
+	if file.Item.Title != "A Book" || file.Item.Authors[0] != "Ann Author" || file.Item.Format != "pdf" {
+		t.Fatalf("item = %+v", file.Item)
 	}
-	if c, _ := f.cdnCookie.Load().(string); c != "" {
-		t.Fatalf("session cookie sent to download host: %q", c)
+	if file.Headers["Cookie"] != "" || file.Headers["User-Agent"] == "" {
+		t.Fatalf("headers for the download host = %v", file.Headers)
 	}
 	if f.logins.Load() != 1 {
 		t.Fatalf("logins = %d", f.logins.Load())
 	}
+
+	// A file on the origin itself needs the session.
+	f.cdnURL = ""
+	if file, err = b.Locate(context.Background(), "42:abc123"); err != nil {
+		t.Fatal(err)
+	}
+	if file.URL != api.URL+"/dl/signed" || file.Headers["Cookie"] != "remix_userid=7; remix_userkey=key1" {
+		t.Fatalf("file on the origin = %+v", file)
+	}
 }
 
-func TestOpenSignsInAgainWhenSessionExpires(t *testing.T) {
+func TestLocateSignsInAgainWhenSessionExpires(t *testing.T) {
 	f, api := newFake(t)
 	b, _ := New(Config{BaseURLs: []string{api.URL}, Email: "me@example.com", Password: "pw"})
 	info := b.Describe(context.Background())
@@ -187,27 +187,25 @@ func TestOpenSignsInAgainWhenSessionExpires(t *testing.T) {
 		t.Fatalf("info = %+v", info)
 	}
 	f.validKey.Store("rotated-elsewhere")
-	file, err := b.Open(context.Background(), "42:abc123")
-	if err != nil {
+	if _, err := b.Locate(context.Background(), "42:abc123"); err != nil {
 		t.Fatal(err)
 	}
-	_ = file.Body.Close()
 	if f.logins.Load() != 2 {
 		t.Fatalf("logins = %d, want 2", f.logins.Load())
 	}
 }
 
-func TestOpenWithoutCredentialsAndWithWrongPassword(t *testing.T) {
+func TestLocateWithoutCredentialsAndWithWrongPassword(t *testing.T) {
 	_, api := newFake(t)
 	b, _ := New(Config{BaseURLs: []string{api.URL}})
-	if _, err := b.Open(context.Background(), "42:abc123"); !errors.Is(err, librarymcp.ErrAuthRequired) {
+	if _, err := b.Locate(context.Background(), "42:abc123"); !errors.Is(err, librarymcp.ErrAuthRequired) {
 		t.Fatalf("err = %v", err)
 	}
 	if info := b.Describe(context.Background()); info.CanDownload || info.Problem == "" {
 		t.Fatalf("info = %+v", info)
 	}
 	b, _ = New(Config{BaseURLs: []string{api.URL}, Email: "me@example.com", Password: "wrong"})
-	if _, err := b.Open(context.Background(), "42:abc123"); !errors.Is(err, librarymcp.ErrAuthRequired) {
+	if _, err := b.Locate(context.Background(), "42:abc123"); !errors.Is(err, librarymcp.ErrAuthRequired) {
 		t.Fatalf("err = %v", err)
 	}
 }
