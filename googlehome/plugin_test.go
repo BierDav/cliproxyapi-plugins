@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -255,6 +256,25 @@ func TestToolsActAsTheLastLinkedAccount(t *testing.T) {
 		if strings.Contains(request, "dummy-old") {
 			t.Fatalf("the older account was used: %v", seen)
 		}
+	}
+}
+
+// The library takes an empty endpoint literally, so an unset one must be left
+// out for it to use Google's.
+func TestLinkedAccountLeavesOutUnsetFields(t *testing.T) {
+	h := newFakeHost(t)
+	h.add("mcp-googlehome-a.json", account{Type: providerKey, Email: "a@example.com", MasterToken: "aas_et/dummy", AndroidID: "0000000000000001"})
+	raw, err := linkedAccount()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"email": "a@example.com", "master_token": "aas_et/dummy", "android_id": "0000000000000001"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("account = %v, want %v", got, want)
 	}
 }
 
