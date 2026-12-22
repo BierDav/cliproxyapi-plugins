@@ -51,7 +51,7 @@ Each account is a host credential `mcp-matrix-<user>.json`:
 ```
 
 The tools act as the account named by `user_id` in the configuration, or as
-the first linked account. Accounts are read on every call, so linking or
+the most recently linked account. Accounts are read on every call, so linking or
 removing one takes effect at once. The host checks each token with
 `/account/whoami` every 12 hours, so a revoked token shows on its credential.
 

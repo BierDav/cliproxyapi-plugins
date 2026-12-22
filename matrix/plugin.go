@@ -387,24 +387,34 @@ func (a matrixAccount) usable() bool {
 
 var errNoAccount = errors.New("no Matrix account is linked: add one in the dashboard (sign in with the mcp-matrix provider)")
 
-// listAccounts returns the linked accounts, sorted by user id.
+// listAccounts returns the linked accounts, the most recently linked first
+// (then by credential file name), like the Google and hub plugins.
 func listAccounts() ([]matrixAccount, error) {
 	found, _, err := framework.Accounts[matrixAccount](host(), providerKey)
 	if err != nil {
 		return nil, fmt.Errorf("read the linked Matrix accounts: %w", err)
 	}
-	var out []matrixAccount
+	var usable []framework.Account[matrixAccount]
 	for _, a := range found {
 		if a.Data.usable() {
-			out = append(out, a.Data)
+			usable = append(usable, a)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UserID < out[j].UserID })
+	sort.SliceStable(usable, func(i, j int) bool {
+		if usable[i].Data.LinkedAt != usable[j].Data.LinkedAt {
+			return usable[i].Data.LinkedAt > usable[j].Data.LinkedAt
+		}
+		return usable[i].Name < usable[j].Name
+	})
+	out := make([]matrixAccount, 0, len(usable))
+	for _, a := range usable {
+		out = append(out, a.Data)
+	}
 	return out, nil
 }
 
 // servingAccount is the account the tools act as: the configured user_id,
-// or the first linked account.
+// or the most recently linked account.
 func servingAccount() (matrixAccount, error) {
 	accounts, err := listAccounts()
 	if err != nil {
