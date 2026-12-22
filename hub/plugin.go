@@ -172,10 +172,16 @@ func validateMailbox(m mailboxCredential) error {
 			return fmt.Errorf("mailbox %q needs an smtp_host", m.Alias)
 		}
 	case "jmap":
+		if url := strings.TrimSpace(m.SessionURL); url != "" && !strings.HasPrefix(url, "https://") {
+			return fmt.Errorf("mailbox %q: the JMAP session URL must be https", m.Alias)
+		}
 	default:
 		return fmt.Errorf("mailbox %q has unknown provider %q (imap or jmap)", m.Alias, m.Provider)
 	}
-	if strings.TrimSpace(m.Host) == "" || strings.TrimSpace(m.Email) == "" || m.Password == "" {
+	// A JMAP account may name its session URL instead of a host, as the mail
+	// plugin allows (Account.Validate in mail/mailbox/account.go).
+	noHost := strings.TrimSpace(m.Host) == "" && (m.Provider != "jmap" || strings.TrimSpace(m.SessionURL) == "")
+	if noHost || strings.TrimSpace(m.Email) == "" || m.Password == "" {
 		return fmt.Errorf("mailbox %q needs email, host and password", m.Alias)
 	}
 	return nil
