@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -257,8 +256,8 @@ func (b *Backend) book(ctx context.Context, id string) (*book, error) {
 	return &resp.Book, nil
 }
 
-// Open implements librarymcp.Backend.
-func (b *Backend) Open(ctx context.Context, id string) (*librarymcp.File, error) {
+// Locate implements librarymcp.Backend.
+func (b *Backend) Locate(ctx context.Context, id string) (*librarymcp.File, error) {
 	if !b.hasCredentials() {
 		return nil, fmt.Errorf("%w: configure a Z-Library session or email and password", librarymcp.ErrAuthRequired)
 	}
@@ -270,8 +269,6 @@ func (b *Backend) Open(ctx context.Context, id string) (*librarymcp.File, error)
 	var resp struct {
 		envelope
 		File struct {
-			Description   string `json:"description"`
-			Author        string `json:"author"`
 			Extension     string `json:"extension"`
 			AllowDownload *bool  `json:"allowDownload"`
 			DownloadLink  string `json:"downloadLink"`
@@ -291,62 +288,19 @@ func (b *Backend) Open(ctx context.Context, id string) (*librarymcp.File, error)
 		return nil, fmt.Errorf("the source returned an invalid download link")
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", b.userAgent)
+	headers := map[string]string{"User-Agent": b.userAgent}
 	// Send the session only to the configured origins, never to the CDN
 	// hosts that signed download links usually point at.
 	if b.isOrigin(link) {
 		b.mu.Lock()
-		userID, userKey := b.userID, b.userKey
+		headers["Cookie"] = "remix_userid=" + b.userID + "; remix_userkey=" + b.userKey
 		b.mu.Unlock()
-		req.AddCookie(&http.Cookie{Name: "remix_userid", Value: userID})
-		req.AddCookie(&http.Cookie{Name: "remix_userkey", Value: userKey})
 	}
-	res, err := b.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("download: %w", err)
+	item := b.toItem(*bk, true)
+	if ext := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(resp.File.Extension), ".")); ext != "" {
+		item.Format = ext
 	}
-	mediaType, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	if res.StatusCode != http.StatusOK || mediaType == "text/html" || mediaType == "application/json" {
-		snippet, _ := io.ReadAll(io.LimitReader(res.Body, 512))
-		_ = res.Body.Close()
-		return nil, fmt.Errorf("download failed: HTTP %d %s: %s", res.StatusCode, mediaType, strings.TrimSpace(string(snippet)))
-	}
-
-	title := strings.TrimSpace(resp.File.Description)
-	if title == "" {
-		title = bk.Title
-	}
-	author := firstAuthor(resp.File.Author)
-	if author == "" {
-		author = firstAuthor(bk.Author)
-	}
-	ext := strings.ToLower(strings.TrimPrefix(firstNonEmpty(resp.File.Extension, bk.Extension), "."))
-	name := title
-	if author != "" {
-		name += " - " + author
-	}
-	if bk.Year > 0 {
-		name += fmt.Sprintf(" (%d)", int(bk.Year))
-	}
-	if ext != "" {
-		name += "." + ext
-	}
-	size := res.ContentLength
-	if size <= 0 {
-		size = -1
-	}
-	return &librarymcp.File{
-		Body:      res.Body,
-		Name:      name,
-		MediaType: mediaType,
-		Size:      size,
-		SHA256:    strings.ToLower(bk.SHA256),
-		MD5:       strings.ToLower(bk.MD5),
-	}, nil
+	return &librarymcp.File{URL: link.String(), Headers: headers, Item: item}, nil
 }
 
 func (b *Backend) toItem(bk book, full bool) librarymcp.Item {
@@ -587,22 +541,6 @@ func splitAuthors(s string) []string {
 		}
 	}
 	return out
-}
-
-func firstAuthor(s string) string {
-	if authors := splitAuthors(s); len(authors) > 0 {
-		return authors[0]
-	}
-	return ""
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // flexInt decodes a JSON number, numeric string, boolean or null.
