@@ -186,8 +186,7 @@ func linkedAccount() ([]byte, error) {
 	})
 	a := usable[0].Data
 	fields := map[string]string{"email": a.Email, "master_token": a.MasterToken, "android_id": a.AndroidID}
-	// The library takes an empty value literally and uses its default only
-	// when the field is missing.
+	// The library uses Google's endpoints only when their fields are absent.
 	for name, value := range map[string]string{"home": a.Home, "auth_url": endpoints.AuthURL, "foyer_base": endpoints.FoyerBase} {
 		if value != "" {
 			fields[name] = value
