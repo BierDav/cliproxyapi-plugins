@@ -34,7 +34,6 @@ func newPlugin() *framework.Plugin {
   | `googlehome/` | `googlehome` | ghome connector |
   | `matrix/` | `matrix` | matrix-mcp deployment and connector |
   | `hub/` | `hub` | the gateway's in-process hub tools (`mail_changes`, `contacts_*`, `moodle_*`) |
-  | `sentry/` | `sentry` | nothing, it is new |
 
 - Keep the tool names, input schemas and result shapes of the tools the
   gateway exposes today, as far as the new implementation allows. The live
@@ -67,7 +66,6 @@ never plugin configuration:
   | `mcp-moodle` | `url`, `token`, `full_name`, `linked_at` |
   | `mcp-googlehome` | `email`, `master_token`, `android_id` (the master token only works with the android_id it was minted for), optional `home`, `linked_at` |
   | `mcp-matrix` | `homeserver`, `user_id`, `device_id`, `access_token`, `linked_at` |
-  | `mcp-sentry` | `url`, `token`, `name` (optional), `user`, `user_id`, `linked_at` |
 
   Other plugins may read these types: the hub plugin reads `mcp-google`,
   `mcp-mailbox` and `mcp-moodle`.
