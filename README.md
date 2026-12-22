@@ -68,8 +68,14 @@ docker build --build-arg PLUGIN=make .
 ## Deployment
 
 GitHub Actions tests and builds every plugin on native Linux/amd64 and
-Linux/arm64. Deploy a plugin by pinning a verified commit and the SHA-256 of
-its source archive, then building the plugin's package from the repository
+Linux/arm64. When a push to `main` passes, it publishes the libraries as the
+GitHub release `build-<commit>`, with one
+`cliproxyapi-<name>-linux-<amd64-or-arm64>.so` per plugin and architecture and
+their checksums in `SHA256SUMS`. Deploy a plugin by pinning a release and the
+library's SHA-256.
+
+You can also build a Go plugin yourself: pin a verified commit and the SHA-256
+of its source archive, then build the plugin's package from the repository
 root, since every plugin needs the root `go.mod` and `framework/`:
 
 ```sh
@@ -77,11 +83,14 @@ go build -mod=readonly -trimpath -buildmode=c-shared \
   -o cliproxyapi-make.so ./make
 ```
 
-The package paths are `./jetbrains`, `./make`, `./gemini-free`, `./claude-voice`, `./github-actions` and `./library`. Install the library as
+The package path is the plugin's directory. `googlehome` and `matrix` also
+need their Rust library, so build them with `make -C <name> build`.
+
+Install the library as
 `<plugins dir>/linux/<amd64-or-arm64>/cliproxyapi-<name>.so` and enable it in
 the host's `plugins.configs`, as each plugin's README describes.
 
-When a push to `main` passes, the `deploy` job can notify a deployment: set the
+After the release, the `deploy` job can notify a deployment: set the
 repository secrets `PLUGIN_DEPLOY_URL` and `PLUGIN_DEPLOY_TOKEN` and it POSTs
 `{"ref":"main","inputs":{"commit":"<verified commit>"}}` to that URL, with
 `Authorization: token <PLUGIN_DEPLOY_TOKEN>`. Without them the job does nothing. A `[skip ci]`

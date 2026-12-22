@@ -25,14 +25,62 @@ jobs:
       # Tests and builds in the pinned golang image from the Dockerfile, the
       # same toolchain a deployment should build with.
       - name: Test and build in the pinned Go image
-        run: docker build --build-arg 'PLUGIN=${{ matrix.plugin }}' .
+        run: docker build --tag plugin --build-arg 'PLUGIN=${{ matrix.plugin }}' .
+
+      - name: Copy the library out of the image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+        run: |
+          set -eu
+          arch=$(dpkg --print-architecture)
+          mkdir out
+          container=$(docker create plugin)
+          docker cp "$container:/src/$PLUGIN/dist/cliproxyapi-$PLUGIN.so" "out/cliproxyapi-$PLUGIN-linux-$arch.so"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: ${{ matrix.plugin }}-${{ matrix.runner }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Every main commit that passes becomes a release with the built libraries,
+  # so a deployment can pin and download them instead of compiling. The tag
+  # names the commit; SHA256SUMS lists the checksums to pin.
+  release:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish the libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          cd out
+          sha256sum -- *.so > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "build-$GITHUB_SHA" --target "$GITHUB_SHA" \
+            --title "Build $(printf %.7s "$GITHUB_SHA")" \
+            --notes "Plugin libraries built from $GITHUB_SHA for linux/amd64 and linux/arm64." \
+            -- *.so SHA256SUMS
 
   # Optional: after a push to main passes, call a deploy webhook. Configure the
   # repository secrets PLUGIN_DEPLOY_URL (an endpoint that accepts a POST with
   # {"ref":"main","inputs":{"commit":"<sha>"}}, such as a workflow_dispatch API)
   # and PLUGIN_DEPLOY_TOKEN; without them the job does nothing.
   deploy:
-    needs: verify
+    needs: release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     concurrency:
       group: deploy-main
