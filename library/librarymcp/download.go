@@ -62,7 +62,7 @@ func (s *server) downloadTool(ctx context.Context, _ *mcp.CallToolRequest, in Do
 		DownloadURL: mcpserver.DownloadURL,
 		Command:     "curl --fail -sS --globoff --output " + shellQuote(filename) + " '" + mcpserver.DownloadURL + "'",
 		Filename:    filename,
-		MediaType:   mediaType(filename),
+		MediaType:   mediaType(filename, f.Item.Format),
 		SizeBytes:   f.Item.SizeBytes,
 		SHA256:      f.Item.Identifiers["sha256"],
 		MD5:         f.Item.Identifiers["md5"],
@@ -79,9 +79,13 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// mediaType returns the media type for filename's extension.
-func mediaType(filename string) string {
+// mediaType returns the media type of format, or of filename's extension when
+// the source lists no format.
+func mediaType(filename, format string) string {
 	ext := strings.ToLower(fileExt(filename))
+	if format != "" {
+		ext = "." + strings.ToLower(format)
+	}
 	if ext == ".epub" { // unknown to Go without a system MIME table
 		return "application/epub+zip"
 	}
