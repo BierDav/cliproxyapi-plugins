@@ -2,25 +2,18 @@ package librarymcp
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"encoding/json"
+
+	"github.com/BierDav/cliproxyapi-plugins/framework/mcpserver"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type fakeBackend struct {
 	items   map[string]Item
-	content string
-	sha256  string
-	name    string
-	size    int64
 	lastQ   Query
 	failErr error
 }
@@ -50,15 +43,12 @@ func (f *fakeBackend) Get(_ context.Context, id string) (*Item, error) {
 	return &it, nil
 }
 
-func (f *fakeBackend) Open(_ context.Context, id string) (*File, error) {
-	if _, ok := f.items[id]; !ok {
+func (f *fakeBackend) Locate(_ context.Context, id string) (*File, error) {
+	it, ok := f.items[id]
+	if !ok {
 		return nil, ErrNotFound
 	}
-	size := f.size
-	if size == 0 {
-		size = -1
-	}
-	return &File{Body: io.NopCloser(strings.NewReader(f.content)), Name: f.name, Size: size, SHA256: f.sha256}, nil
+	return &File{URL: "https://source.example/" + id, Headers: map[string]string{"Cookie": "session"}, Item: it}, nil
 }
 
 func connect(t *testing.T, sources []Source, opts Options) *mcp.ClientSession {
@@ -112,15 +102,10 @@ func errorText(res *mcp.CallToolResult) string {
 	return ""
 }
 
-func digest(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
-}
-
 func TestSearchPrefixesIDsNormalizesFiltersAndReportsPerSourceErrors(t *testing.T) {
 	good := &fakeBackend{items: map[string]Item{"1": {ID: "1", Title: "T"}}}
 	bad := &fakeBackend{failErr: errors.New("down")}
-	cs := connect(t, []Source{{Name: "a", Backend: good}, {Name: "b", Backend: bad}}, Options{DownloadDir: t.TempDir()})
+	cs := connect(t, []Source{{Name: "a", Backend: good}, {Name: "b", Backend: bad}}, Options{})
 
 	out, res := call[SearchOutput](t, cs, "library_search", map[string]any{
 		"query": " t ", "formats": []string{".PDF"}, "languages": []string{"de", "French"}, "page_size": 500,
@@ -151,7 +136,7 @@ func TestSearchPrefixesIDsNormalizesFiltersAndReportsPerSourceErrors(t *testing.
 
 func TestGetResolvesIDs(t *testing.T) {
 	fb := &fakeBackend{items: map[string]Item{"x:y": {ID: "x:y", Title: "T"}}}
-	cs := connect(t, []Source{{Name: "src", Backend: fb}}, Options{DownloadDir: t.TempDir()})
+	cs := connect(t, []Source{{Name: "src", Backend: fb}}, Options{})
 	item, res := call[Item](t, cs, "library_get", map[string]any{"id": "src:x:y"})
 	if res.IsError || item.ID != "src:x:y" || item.Source != "src" {
 		t.Fatalf("item = %+v err %q", item, errorText(res))
@@ -163,75 +148,40 @@ func TestGetResolvesIDs(t *testing.T) {
 	}
 }
 
-func TestDownloadSavesVerifiesAndNeverOverwrites(t *testing.T) {
-	dir := t.TempDir()
-	content := "book bytes"
-	fb := &fakeBackend{
-		items:   map[string]Item{"1": {ID: "1", Title: "T"}},
-		content: content, sha256: digest(content), name: "../../Evil: Name?.epub", size: int64(len(content)),
-	}
-	cs := connect(t, []Source{{Name: "s", Backend: fb}}, Options{DownloadDir: dir})
+func TestDownloadReturnsLinkInsteadOfFile(t *testing.T) {
+	fb := &fakeBackend{items: map[string]Item{
+		"1": {ID: "1", Title: "Bob's Book: Two", Authors: []string{"Ann"}, Year: 1999, Format: "epub", SizeBytes: 200 << 20, Identifiers: map[string]string{"sha256": "aa", "md5": "bb"}},
+		"2": {ID: "2"},
+	}}
+	cs := connect(t, []Source{{Name: "s", Backend: fb}}, Options{})
 
 	out, res := call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:1"})
-	if res.IsError {
-		t.Fatal(errorText(res))
+	want := DownloadOutput{
+		ID: "s:1", DownloadURL: mcpserver.DownloadURL, Filename: "Bob's Book_ Two - Ann (1999).epub", MediaType: "application/epub+zip",
+		Command:   `curl --fail -sS --globoff --output 'Bob'\''s Book_ Two - Ann (1999).epub' '` + mcpserver.DownloadURL + `'`,
+		SizeBytes: 200 << 20, SHA256: "aa", MD5: "bb",
 	}
-	if filepath.Dir(out.Path) != dir || out.Filename != "_.._Evil_ Name_.epub" || !out.Verified || out.SHA256 != digest(content) {
-		t.Fatalf("out = %+v", out)
+	if res.IsError || out != want {
+		t.Fatalf("out = %+v err %q", out, errorText(res))
 	}
-	if data, _ := os.ReadFile(out.Path); string(data) != content {
-		t.Fatalf("saved %q", data)
+	if text := res.Content[0].(*mcp.TextContent).Text; len(res.Content) != 1 || !strings.HasSuffix(text, want.Command) {
+		t.Fatalf("content = %q", text)
+	}
+	meta, _ := json.Marshal(res.Meta["cliproxy/download"])
+	if string(meta) != `{"filename":"Bob's Book_ Two - Ann (1999).epub","headers":{"Cookie":"session"},"media_type":"application/epub+zip","url":"https://source.example/1"}` {
+		t.Fatalf("meta = %s", meta)
 	}
 
-	again, res := call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:1", "filename": "../../x.epub", "inline": true})
-	if res.IsError {
-		t.Fatal(errorText(res))
-	}
-	if filepath.Dir(again.Path) != dir || again.Filename != "_.._x.epub" || !again.Inline {
-		t.Fatalf("again = %+v", again)
-	}
-	third, _ := call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:1", "filename": "_.._x"})
-	if third.Filename != "_.._x (2).epub" {
-		t.Fatalf("third = %+v", third)
-	}
-	var embedded *mcp.EmbeddedResource
-	for _, c := range res.Content {
-		if e, ok := c.(*mcp.EmbeddedResource); ok {
-			embedded = e
+	for args, wantName := range map[string]string{"../../x": "_.._x.epub", "a.pdf": "a.pdf"} {
+		if out, _ = call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:1", "filename": args}); out.Filename != wantName {
+			t.Errorf("filename %q became %q", args, out.Filename)
 		}
 	}
-	if embedded == nil || string(embedded.Resource.Blob) != content {
-		t.Fatalf("inline content missing: %+v", res.Content)
+	if out, _ = call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:2"}); out.Filename != "s-2" || out.MediaType != "application/octet-stream" {
+		t.Errorf("untitled item = %+v", out)
 	}
-}
-
-func TestDownloadRejectsChecksumMismatchAndOversizeAndCleansUp(t *testing.T) {
-	dir := t.TempDir()
-	fb := &fakeBackend{items: map[string]Item{"1": {ID: "1", Title: "T", Format: "pdf"}}, content: "abc", sha256: digest("other")}
-	cs := connect(t, []Source{{Name: "s", Backend: fb}}, Options{DownloadDir: dir, MaxDownloadBytes: 2})
-
-	_, res := call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:1"})
-	if !strings.Contains(errorText(res), "limit") {
-		t.Fatalf("oversize: %q", errorText(res))
-	}
-	cs = connect(t, []Source{{Name: "s", Backend: fb}}, Options{DownloadDir: dir})
-	_, res = call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:1"})
-	if !strings.Contains(errorText(res), "checksum mismatch") {
-		t.Fatalf("mismatch: %q", errorText(res))
-	}
-	entries, _ := os.ReadDir(dir)
-	if len(entries) != 0 {
-		t.Fatalf("partial files left: %v", entries)
-	}
-}
-
-func TestDownloadDerivesNameFromMetadata(t *testing.T) {
-	dir := t.TempDir()
-	fb := &fakeBackend{items: map[string]Item{"1": {ID: "1", Title: "Title", Authors: []string{"Ann"}, Year: 1999, Format: "pdf"}}, content: "abc"}
-	cs := connect(t, []Source{{Name: "s", Backend: fb}}, Options{DownloadDir: dir})
-	out, res := call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:1"})
-	if res.IsError || out.Filename != "Title - Ann (1999).pdf" || out.MediaType != "application/pdf" || out.Verified {
-		t.Fatalf("out = %+v err %q", out, errorText(res))
+	if _, res = call[DownloadOutput](t, cs, "library_download", map[string]any{"id": "s:3"}); !strings.Contains(errorText(res), ErrNotFound.Error()) {
+		t.Errorf("unknown item: %q", errorText(res))
 	}
 }
 
@@ -250,11 +200,8 @@ func TestNewServerValidatesSources(t *testing.T) {
 	fb := &fakeBackend{}
 	cases := [][]Source{nil, {{Name: "a:b", Backend: fb}}, {{Name: "a", Backend: fb}, {Name: "a", Backend: fb}}, {{Name: "a"}}}
 	for _, sources := range cases {
-		if _, err := NewServer(sources, Options{DownloadDir: "x"}); err == nil {
+		if _, err := NewServer(sources, Options{}); err == nil {
 			t.Errorf("accepted %+v", sources)
 		}
-	}
-	if _, err := NewServer([]Source{{Name: "a", Backend: fb}}, Options{}); err == nil {
-		t.Error("accepted empty download dir")
 	}
 }
