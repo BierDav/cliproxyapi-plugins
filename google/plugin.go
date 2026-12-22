@@ -208,7 +208,7 @@ func authData(s storage, id string) pluginapi.AuthData {
 }
 
 // credentials picks the linked account for a tool call. With several linked
-// accounts the first by credential name is used.
+// accounts the one linked last is used, like the hub plugin's contacts tools.
 func credentials(context.Context) (gws.Credentials, error) {
 	accounts, _, err := framework.Accounts[storage](host(), providerKey)
 	if err != nil {
@@ -223,7 +223,12 @@ func credentials(context.Context) (gws.Credentials, error) {
 	if len(usable) == 0 {
 		return gws.Credentials{}, gws.ErrNotLinked
 	}
-	sort.Slice(usable, func(i, j int) bool { return usable[i].Name < usable[j].Name })
+	sort.SliceStable(usable, func(i, j int) bool {
+		if usable[i].Data.LinkedAt != usable[j].Data.LinkedAt {
+			return usable[i].Data.LinkedAt > usable[j].Data.LinkedAt
+		}
+		return usable[i].Name < usable[j].Name
+	})
 	s := usable[0].Data
 	id, secret := s.client(currentConfig())
 	if id == "" || secret == "" {

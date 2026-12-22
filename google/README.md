@@ -31,8 +31,8 @@ Install the library at
 workspace-mcp's `start_google_auth` is not served: accounts are linked on the
 dashboard instead. As in workspace-mcp's single-user mode, the tools take no
 `user_google_email` argument and act on the linked account. With several
-linked accounts the plugin uses the first one by credential file name, so
-link one account.
+linked accounts the plugin uses the one linked last, as the hub plugin's
+contacts tools do.
 
 `get_gmail_attachment_content` saves the attachment in `attachment_dir` on the
 host and answers with its path; files there are removed after an hour.
