@@ -1,4 +1,4 @@
-PLUGINS := jetbrains make gemini-free claude-voice github-actions
+PLUGINS := jetbrains make gemini-free claude-voice github-actions library
 
 .PHONY: test build
 

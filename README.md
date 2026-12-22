@@ -12,6 +12,7 @@ all of them are built on the shared framework:
 | [`gemini-free/`](gemini-free) | `cliproxyapi-gemini-free.so` | Gemini Developer API Free tier |
 | [`claude-voice/`](claude-voice) | `cliproxyapi-claude-voice.so` | Speech to text with Claude's dictation, on the host's Claude accounts |
 | [`github-actions/`](github-actions) | `cliproxyapi-github-actions.so` | GitHub personal access tokens for GitHub Actions, added from the dashboard, with each account's Actions minutes |
+| [`library/`](library) | `cliproxyapi-library.so` | MCP server: search library sources (Z-Library) and download documents |
 | [`framework/`](framework) | | shared plugin runtime |
 
 ## Framework
@@ -30,6 +31,10 @@ all of them are built on the shared framework:
   stream (`Emit`, `CloseOutput`) and `SaveAuth`. Tests give it a fake `Caller`.
 - `framework/abi` is the only cgo code: it exports `cliproxy_plugin_init` and
   serves the `Plugin` a plugin passes to `abi.Serve` from its `init` function.
+- `framework/mcpserver` serves a go-sdk `mcp.Server` through the host's MCP
+  gateway, for plugins that provide MCP tools. This needs the CLIProxyAPI fork
+  patch "plugin-mcp" (BierDav/CLIProxyAPI, `docs/mcp-gateway.md`, "Plugin
+  servers"); the official host ignores the declaration.
 - `framework/sse` splits upstream server-sent events into frames, and
   `framework.ResolveAuthDir` finds the host's auth directory.
 
@@ -65,7 +70,7 @@ go build -mod=readonly -trimpath -buildmode=c-shared \
   -o cliproxyapi-make.so ./make
 ```
 
-The package paths are `./jetbrains`, `./make`, `./gemini-free`, `./claude-voice` and `./github-actions`. Install the library as
+The package paths are `./jetbrains`, `./make`, `./gemini-free`, `./claude-voice`, `./github-actions` and `./library`. Install the library as
 `<plugins dir>/linux/<amd64-or-arm64>/cliproxyapi-<name>.so` and enable it in
 the host's `plugins.configs`, as each plugin's README describes.
 
