@@ -64,7 +64,7 @@ never plugin configuration:
   | `mcp-google` | `email`, `refresh_token`, `client_id`, `client_secret`, `scopes`, `linked_at` |
   | `mcp-mailbox` | `alias`, `provider` (`imap`/`jmap`), `email`, `host`, `port`, `smtp_host`, `smtp_port`, `session_url`, `username`, `password`, `read_only`, `drafts_only`, `allowed_recipients`, `daily_send_limit`, `linked_at` |
   | `mcp-moodle` | `url`, `token`, `full_name`, `linked_at` |
-  | `mcp-googlehome` | `email`, `master_token`, `linked_at` |
+  | `mcp-googlehome` | `email`, `master_token`, `android_id` (the master token only works with the android_id it was minted for), optional `home`, `linked_at` |
   | `mcp-matrix` | `homeserver`, `user_id`, `device_id`, `access_token`, `linked_at` |
 
   Other plugins may read these types: the hub plugin reads `mcp-google`,
