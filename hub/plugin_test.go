@@ -176,3 +176,20 @@ func TestRegisterServesHubTools(t *testing.T) {
 		t.Fatalf("mail_changes with failing host = %s", res)
 	}
 }
+
+// A JMAP mailbox may give a session URL instead of a host, as the mail plugin
+// accepts; IMAP still needs a host.
+func TestValidateMailboxAcceptsJMAPSessionURLWithoutHost(t *testing.T) {
+	jmap := mailboxCredential{Alias: "work", Provider: "jmap", Email: "w@example.com", SessionURL: "https://jmap.example.com/s", Password: "pw"}
+	if err := validateMailbox(jmap); err != nil {
+		t.Fatalf("JMAP with session_url only: %v", err)
+	}
+	jmap.SessionURL = "http://jmap.example.com/s"
+	if err := validateMailbox(jmap); err == nil {
+		t.Fatal("JMAP with an http session_url was accepted")
+	}
+	imap := mailboxCredential{Alias: "home", Provider: "imap", Email: "h@example.com", SMTPHost: "smtp.example.com", SessionURL: "https://x", Password: "pw"}
+	if err := validateMailbox(imap); err == nil {
+		t.Fatal("IMAP without host was accepted")
+	}
+}
