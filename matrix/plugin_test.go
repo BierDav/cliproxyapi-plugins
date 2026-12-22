@@ -226,6 +226,24 @@ func TestToolsActAsTheLinkedAccount(t *testing.T) {
 	}
 }
 
+// Without a configured user_id the tools act as the most recently linked
+// account, not the alphabetically first; user_id still overrides it.
+func TestServingAccountIsTheMostRecentlyLinked(t *testing.T) {
+	carol := `{"type":"mcp-matrix","homeserver":"https://matrix.example.org","user_id":"@carol:example.org","device_id":"CAROLDEV","access_token":"carol-token","linked_at":"2026-06-01T00:00:00Z"}`
+	setup(t, "state_dir: "+t.TempDir()+"\n",
+		map[string]string{"mcp-matrix-alice.json": aliceJSON, "mcp-matrix-bob.json": bobJSON, "mcp-matrix-carol.json": carol}, nil)
+	if a, err := servingAccount(); err != nil || a.UserID != "@carol:example.org" {
+		t.Fatalf("serving account = %+v (%v)", a, err)
+	}
+	shutdown()
+	if err := configure([]byte("state_dir: " + t.TempDir() + "\nuser_id: '@alice:example.org'\n")); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := servingAccount(); err != nil || a.UserID != "@alice:example.org" {
+		t.Fatalf("configured account = %+v (%v)", a, err)
+	}
+}
+
 func TestToolsWithoutAccountReportIt(t *testing.T) {
 	setup(t, "state_dir: "+t.TempDir()+"\n", nil, nil)
 	res, ok := call(t, "mcp.tools.call", map[string]any{"server": "matrix", "name": "whoami"})
