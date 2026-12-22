@@ -1,0 +1,3 @@
+# Rust build output and the library copied there for cgo.
+/rust/target/
+/rust/lib/

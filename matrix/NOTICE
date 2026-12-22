@@ -1,0 +1,22 @@
+cliproxyapi-matrix includes source code from matrix-mcp.
+
+  matrix-mcp — Remote MCP server exposing Matrix to AI clients
+  https://github.com/jlxq0/matrix-mcp (upstream)
+  https://github.com/BierDav/matrix-mcp (fork, branch "patched")
+  Copyright (c) 2026 Julian Lindner
+  Licensed under the MIT License (rust/vendor/matrix-mcp/LICENSE).
+
+rust/vendor/matrix-mcp/src/ holds these files of the fork at commit
+e4bcd7046c7044b5fe2cd80d3b3ee00b9ab449a8, unmodified:
+
+  attachment.rs audit.rs audit_room.rs auth.rs channel.rs config.rs
+  content_sandbox.rs device_identity.rs key_backup_gate.rs last_used.rs
+  managed_device.rs mas.rs matrix_client.rs mcp.rs metrics.rs
+  oauth_metadata.rs rate_limit.rs token_introspect.rs url_safety.rs
+
+rust/vendor/matrix-mcp/Cargo.toml.upstream is the fork's Cargo.toml at that
+commit, for reference. rust/Cargo.lock started from the fork's Cargo.lock.
+rust/vendor/update.sh replaces the files with those of another commit.
+
+relay.go ports the sync-relay sidecar of the matrix-mcp deployment
+(selfhosted-platform, manifests/matrix-mcp/sync-relay.py) to Go.
