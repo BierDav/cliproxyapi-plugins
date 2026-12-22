@@ -1,4 +1,4 @@
-PLUGINS := jetbrains make gemini-free claude-voice github-actions library moodle hub mail google googlehome matrix
+PLUGINS := jetbrains make gemini-free claude-voice github-actions library moodle hub mail google googlehome matrix sentry
 # Plugins that link a Rust static library. `go test ./...` cannot link them
 # before their own Makefile has built it, so they are tested through it.
 RUST_PLUGINS := googlehome matrix
