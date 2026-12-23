@@ -11,6 +11,7 @@ __pycache__/
 /claude-voice/cliproxyapi-claude-voice
 /github-actions/cliproxyapi-github-actions
 /library/cliproxyapi-library
+/maps/cliproxyapi-maps
 /moodle/cliproxyapi-moodle
 /hub/cliproxyapi-hub
 /mail/cliproxyapi-mail
