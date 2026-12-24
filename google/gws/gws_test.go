@@ -120,7 +120,7 @@ func newHarness(t *testing.T) *harness {
 	srv, err := NewServer(Options{
 		Credentials: func(context.Context) (Credentials, error) { return h.creds, nil },
 		HTTPClient:  ts.Client(), FetchClient: ts.Client(),
-		Endpoints:     Endpoints{Gmail: ts.URL + "/gmail/v1/users/me", Calendar: ts.URL + "/calendar/v3", People: ts.URL + "/v1", Token: ts.URL + "/token"},
+		Endpoints:     Endpoints{Gmail: ts.URL + "/gmail/v1/users/me", Calendar: ts.URL + "/calendar/v3", People: ts.URL + "/v1", Tasks: ts.URL + "/tasks/v1", Token: ts.URL + "/token"},
 		AttachmentDir: h.dir, Version: "test",
 	})
 	if err != nil {
@@ -174,8 +174,8 @@ func TestToolsMatchTheLiveSchemas(t *testing.T) {
 	if err := json.Unmarshal(toolsJSON, &defs); err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 29 || len(defs) != 29 {
-		t.Fatalf("tools = %d, definitions = %d, want 29", len(res.Tools), len(defs))
+	if len(res.Tools) != 35 || len(defs) != 35 {
+		t.Fatalf("tools = %d, definitions = %d, want 35", len(res.Tools), len(defs))
 	}
 	byName := map[string]*mcp.Tool{}
 	for _, tool := range res.Tools {

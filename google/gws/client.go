@@ -20,6 +20,7 @@ type Endpoints struct {
 	Gmail    string
 	Calendar string
 	People   string
+	Tasks    string
 	Token    string
 }
 
@@ -29,6 +30,7 @@ func DefaultEndpoints() Endpoints {
 		Gmail:    "https://gmail.googleapis.com/gmail/v1/users/me",
 		Calendar: "https://www.googleapis.com/calendar/v3",
 		People:   "https://people.googleapis.com/v1",
+		Tasks:    "https://tasks.googleapis.com/tasks/v1",
 		Token:    "https://oauth2.googleapis.com/token",
 	}
 }
@@ -358,6 +360,10 @@ func (c *client) calendar(path string, query url.Values) string {
 }
 func (c *client) people(path string, query url.Values) string {
 	return buildURL(c.ep.People, path, query)
+}
+
+func (c *client) tasks(path string, query url.Values) string {
+	return buildURL(c.ep.Tasks, path, query)
 }
 
 func seg(s string) string { return url.PathEscape(s) }

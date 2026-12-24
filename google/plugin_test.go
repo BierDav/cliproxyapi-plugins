@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -109,6 +110,9 @@ func installGoogle(t *testing.T) *fakeGoogle {
 			g.calendarAuth = append(g.calendarAuth, r.Header.Get("Authorization"))
 			g.mu.Unlock()
 			_, _ = io.WriteString(w, `{"items":[{"id":"primary-id","summary":"Mine","primary":true}]}`)
+		case "/tasks/v1/users/@me/lists":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"code":403,"message":"Request had insufficient authentication scopes.","status":"PERMISSION_DENIED","details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -117,6 +121,7 @@ func installGoogle(t *testing.T) *fakeGoogle {
 	oldEndpoints, oldUserinfo, oldClient, oldSignIn := endpoints, googleUserinfoURL, httpClient, signInClient
 	endpoints.Token = ts.URL + "/token"
 	endpoints.Calendar = ts.URL + "/calendar/v3"
+	endpoints.Tasks = ts.URL + "/tasks/v1"
 	googleUserinfoURL = ts.URL + "/userinfo"
 	httpClient, signInClient = ts.Client(), ts.Client()
 	t.Cleanup(func() {
@@ -164,7 +169,7 @@ func TestSignInLinksTheAccount(t *testing.T) {
 		q.Get("access_type") != "offline" || q.Get("prompt") != "consent" || q.Get("code_challenge_method") != "S256" {
 		t.Fatalf("sign-in link = %s", start.URL)
 	}
-	if scopes := strings.Fields(q.Get("scope")); len(scopes) != 15 || scopes[0] != "openid" {
+	if scopes := strings.Fields(q.Get("scope")); len(scopes) != 16 || scopes[0] != "openid" || !slices.Contains(scopes, "https://www.googleapis.com/auth/tasks") {
 		t.Fatalf("scopes = %v", scopes)
 	}
 
@@ -309,8 +314,24 @@ func TestToolCallsUseTheLinkedAccount(t *testing.T) {
 		t.Fatalf("auth = %v, form = %v", g.calendarAuth, g.forms[0])
 	}
 	raw, err := dispatch(t, mcpserver.MethodToolsList, map[string]any{"server": "google"})
-	if err != nil || strings.Count(string(raw), `"inputSchema"`) != 29 {
+	if err != nil || strings.Count(string(raw), `"inputSchema"`) != 35 {
 		t.Fatalf("tools/list: %v (%d tools)", err, strings.Count(string(raw), `"inputSchema"`))
+	}
+}
+
+// An account linked before the plugin had Google Tasks keeps its other tools.
+func TestAccountLinkedWithoutTasks(t *testing.T) {
+	installGoogle(t)
+	installHost(t, map[string]string{
+		"mcp-google-ann.json": `{"type":"mcp-google","email":"ann@example.com","refresh_token":"rt-ann","scopes":["openid","https://www.googleapis.com/auth/calendar"],"linked_at":"2026-02-01T00:00:00Z"}`,
+	})
+	setConfig(t, goodConfig)
+	if text, isErr := callTool(t, "list_calendars", `{}`); isErr {
+		t.Fatalf("list_calendars = %q", text)
+	}
+	text, isErr := callTool(t, "list_task_lists", `{}`)
+	if !isErr || !strings.Contains(text, "ann@example.com is linked without access to Google Tasks") || !strings.Contains(text, "link it again") {
+		t.Fatalf("list_task_lists = %v %q", isErr, text)
 	}
 }
 

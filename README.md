@@ -14,10 +14,11 @@ all of them are built on the shared framework:
 | [`github-actions/`](github-actions) | `cliproxyapi-github-actions.so` | GitHub personal access tokens for GitHub Actions, added from the dashboard, with each account's Actions minutes |
 | [`library/`](library) | `cliproxyapi-library.so` | MCP server: search library sources (Z-Library) and download documents |
 | [`maps/`](maps) | `cliproxyapi-maps.so` | MCP server `maps`: questions about places and routes, answered from Google Maps |
+| [`oebb/`](oebb) | `cliproxyapi-oebb.so` | MCP server `oebb`: public transport stops and connections in Austria, from the ÖBB timetable |
 | [`moodle/`](moodle) | `cliproxyapi-moodle.so` | MCP server `moodle`: courses, assignments and updates of linked Moodle sites |
 | [`hub/`](hub) | `cliproxyapi-hub.so` | MCP server `hub`: contacts, mail changes and Moodle submissions across the linked Google, mail and Moodle accounts |
 | [`mail/`](mail) | `cliproxyapi-mail.so` | MCP server `mail`: IMAP and JMAP mailboxes, linked from the dashboard |
-| [`google/`](google) | `cliproxyapi-google.so` | MCP server `google`: Gmail, Calendar and Contacts of a linked Google account |
+| [`google/`](google) | `cliproxyapi-google.so` | MCP server `google`: Gmail, Calendar, Tasks and Contacts of a linked Google account |
 | [`googlehome/`](googlehome) | `cliproxyapi-googlehome.so` | MCP server `googlehome`: Google Home devices (Rust library) |
 | [`matrix/`](matrix) | `cliproxyapi-matrix.so` | MCP server `matrix`: a linked Matrix account with end-to-end encryption (Rust library) |
 | [`framework/`](framework) | | shared plugin runtime |
