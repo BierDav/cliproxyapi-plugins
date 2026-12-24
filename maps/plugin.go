@@ -1,6 +1,6 @@
 // Package main is the maps plugin: an MCP server, served through the host's
-// MCP gateway as "maps", that answers questions about places from Google
-// Maps. It calls Google's Maps Experience agent tools with an API key from the
+// MCP gateway as "maps", that answers questions about places and routes from
+// Google Maps. It calls Google's Maps Experience agent tools with an API key from the
 // plugin's settings.
 //
 // It needs a host with the "plugin-mcp" fork patch; other hosts load it but
@@ -18,14 +18,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const pluginVersion = "0.1.0"
+const pluginVersion = "0.2.0"
 
 const serverName = "maps"
 
 var server = mcpserver.New(mcpserver.Info{
 	Name:        serverName,
 	Title:       "Google Maps",
-	Description: "Answers questions about places from Google Maps: what and where they are, opening hours, what is nearby.",
+	Description: "Answers questions about places from Google Maps: what and where they are, opening hours, what is nearby, how far it is.",
 })
 
 var hostCall framework.Caller = abi.Call
