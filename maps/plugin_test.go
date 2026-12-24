@@ -125,7 +125,7 @@ func TestRoutes(t *testing.T) {
 	f := &fake{status: 200, body: walk}
 	install(t, f, "api_key: secret-key")
 	points := `"points":[{"latitude":48.29,"longitude":14.291},{"latitude":48.306,"longitude":14.2865},{"latitude":48.3085,"longitude":14.2888}]`
-	if got := call(t, "compute_route", `{`+points+`,"travel":"walk"}`); !strings.Contains(got, `2.1 km, 29 min on foot, without live traffic\n\nSource (Google Maps): https://maps.google.com/dir`) || strings.Contains(got, "secret-key") {
+	if got := call(t, "compute_route", `{`+points+`,"travel":"walk"}`); !strings.Contains(got, `2.1 km, 29 min on foot, without live traffic\n\nWarning: Walking routes are in beta and might sometimes be missing clear sidewalks or pedestrian paths.\n\nSource (Google Maps): A to B: https://maps.google.com/dir`) || strings.Contains(got, "secret-key") {
 		t.Errorf("result = %s", got)
 	}
 	if got := call(t, "compute_route", `{`+points+`,"travel":"walk","shape":true}`); !strings.Contains(got, `\"polyline\":\"_p~iF~ps|U\"`) || !strings.Contains(got, `\"duration_seconds\":1710`) {
@@ -150,7 +150,7 @@ func TestRouteFailures(t *testing.T) {
 		"by train":   {fake{}, `{"points":` + two + `,"travel":"transit"}`, "drive or walk", 0},
 		"off earth":  {fake{}, `{"points":[` + point + `,{"latitude":91,"longitude":0}]}`, "out of range", 0},
 		"no route":   {fake{status: 200, body: `{}`}, `{"points":` + two + `}`, "found no route", 1},
-		"no shape":   {fake{status: 200, body: `{"routes":[{"distanceMeters":5}]}`}, `{"points":` + two + `,"shape":true}`, "found no route", 1},
+		"no time":    {fake{status: 200, body: `{"routes":[{"distanceMeters":5}]}`}, `{"points":` + two + `}`, "unreadable", 1},
 		"limit":      {fake{status: 429}, `{"points":` + two + `}`, "limit is used up", 1},
 		"unreadable": {fake{status: 200, body: `<html>`}, `{"points":` + two + `}`, "unreadable", 1},
 	} {
