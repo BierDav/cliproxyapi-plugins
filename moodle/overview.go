@@ -42,7 +42,8 @@ var overviewTools = []struct {
 	{"moodle_recent_updates", "Content added or updated in the last N days (assignments, resources, announcements), newest first.",
 		`{"type":"object","properties":{"days":{"type":"integer","description":"How many days to look back (default 7)","default":7},"course_ids":` + courseIDsSchema + `}}`,
 		recentUpdatesTool},
-	{"moodle_pending_assignments", "Unsubmitted assignments split into due soon / overdue / no pressure, with deadline and days remaining.",
+	{"moodle_pending_assignments", "Unsubmitted assignments split into due soon / overdue / no pressure, with deadline and days remaining. " +
+		"The status unknown(...) means that Moodle did not say whether it is submitted; no_online_submission that there is nothing to submit in Moodle.",
 		`{"type":"object","properties":{"ahead_days":{"type":"integer","description":"Due-soon window in days (default 14)","default":14},"course_ids":` + courseIDsSchema + `}}`,
 		pendingAssignmentsTool},
 	{"moodle_weekly_digest", "One-shot brief: recent additions + due soon + overdue + counts. Best starting point.",
@@ -289,12 +290,20 @@ type pendingItem struct {
 	DueText    string
 	Status     string
 	Submitted  bool
-	Bucket     string
-	DaysLeft   *int
+	// Unknown is set when Moodle did not say whether it is submitted.
+	Unknown  bool
+	Bucket   string
+	DaysLeft *int
 }
 
+// statusNotOnline is the status and bucket of an assignment that takes no
+// submission in Moodle, for example a grade for work in class.
+const statusNotOnline = "no_online_submission"
+
+func unknownStatus(reason string) string { return "unknown(" + reason + ")" }
+
 // pendingReport sorts every assignment of courseIDs into done, overdue,
-// due_soon (within aheadDays) and open.
+// due_soon (within aheadDays), open and no_online_submission.
 func (s *site) pendingReport(ctx context.Context, courses courseList, aheadDays int, courseIDs []int) ([]pendingItem, error) {
 	names := map[int]string{}
 	for _, c := range courses.Courses {
@@ -344,10 +353,16 @@ func (s *site) pendingReport(ctx context.Context, courses courseList, aheadDays 
 		it := &items[i]
 		it.Status = states[i]
 		it.Submitted = it.Status == "submitted"
+		it.Unknown = strings.HasPrefix(it.Status, "unknown(")
 		due := it.DueDate
 		switch {
 		case it.Submitted:
 			it.Bucket = "done"
+		case it.Status == statusNotOnline:
+			it.Bucket = statusNotOnline
+			if due != 0 {
+				it.DaysLeft = daysUntil(due, nowSec)
+			}
 		case due != 0 && due < nowSec:
 			it.Bucket = "overdue"
 			it.DaysLeft = daysUntil(due, nowSec)
@@ -367,8 +382,51 @@ func daysUntil(due, now int64) *int {
 	return &d
 }
 
-// submissionStates reads the submission status of each assignment:
-// submitted, draft, new, ..., or unknown(<error code>) when Moodle refuses.
+// submissionStatus is the answer of mod_assign_get_submission_status.
+type submissionStatus struct {
+	// LastAttempt is missing when the user may not see their own submission,
+	// for example with a teacher's role in the course.
+	LastAttempt *struct {
+		SubmissionsEnabled *bool `json:"submissionsenabled"`
+		Submission         *struct {
+			Status string `json:"status"`
+		} `json:"submission"`
+		TeamSubmission *struct {
+			Status string `json:"status"`
+		} `json:"teamsubmission"`
+	} `json:"lastattempt"`
+}
+
+// state names the status: Moodle's own (new when there is no attempt), that
+// the assignment takes no submission, or that Moodle did not say.
+func (s submissionStatus) state() string {
+	la := s.LastAttempt
+	if la == nil {
+		return unknownStatus("no_attempt_data")
+	}
+	status := "new"
+	if la.Submission != nil {
+		status = la.Submission.Status
+	}
+	// A team hands in once for everybody.
+	if (status == "" || status == "new") && la.TeamSubmission != nil && la.TeamSubmission.Status != "" {
+		status = la.TeamSubmission.Status
+	}
+	if status != "submitted" && la.SubmissionsEnabled != nil && !*la.SubmissionsEnabled {
+		return statusNotOnline
+	}
+	switch status {
+	case "new", "draft", "submitted", "reopened":
+		return status
+	case "":
+		return unknownStatus("unexpected_status")
+	}
+	return unknownStatus("unexpected_status: " + cleanText(status, 50))
+}
+
+// submissionStates reads the submission status of each assignment: submitted,
+// draft, new, reopened, no_online_submission, or unknown(<reason>) when Moodle
+// refuses or says nothing usable.
 func (s *site) submissionStates(ctx context.Context, assignIDs []int) []string {
 	states := make([]string, len(assignIDs))
 	var wg sync.WaitGroup
@@ -379,26 +437,17 @@ func (s *site) submissionStates(ctx context.Context, assignIDs []int) []string {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			var st struct {
-				LastAttempt struct {
-					Submission struct {
-						Status string `json:"status"`
-					} `json:"submission"`
-				} `json:"lastattempt"`
-			}
+			var st submissionStatus
 			if err := s.call(ctx, "mod_assign_get_submission_status", url.Values{"assignid": {strconv.Itoa(id)}}, &st); err != nil {
 				code := "error"
 				var mErr *moodleError
 				if errors.As(err, &mErr) && mErr.Code != "" {
 					code = mErr.Code
 				}
-				states[i] = "unknown(" + code + ")"
+				states[i] = unknownStatus(code)
 				return
 			}
-			states[i] = st.LastAttempt.Submission.Status
-			if states[i] == "" {
-				states[i] = "new"
-			}
+			states[i] = st.state()
 		}()
 	}
 	wg.Wait()
@@ -493,7 +542,13 @@ func weeklyDigestTool(ctx context.Context, s *site, in overviewInput) (string, e
 		return "", err
 	}
 	var soon, overdue, open, done []pendingItem
+	var notOnline []string
+	unknown := map[string]int{}
 	for _, it := range items {
+		if it.Unknown {
+			unknown[it.Bucket]++
+			it.Name += " (" + it.Status + ")"
+		}
 		switch it.Bucket {
 		case "due_soon":
 			soon = append(soon, it)
@@ -503,6 +558,8 @@ func weeklyDigestTool(ctx context.Context, s *site, in overviewInput) (string, e
 			open = append(open, it)
 		case "done":
 			done = append(done, it)
+		case statusNotOnline:
+			notOnline = append(notOnline, it.Name)
 		}
 	}
 
@@ -555,7 +612,14 @@ func weeklyDigestTool(ctx context.Context, s *site, in overviewInput) (string, e
 	add("## 5. Counts")
 	add("")
 	add("- Submitted/graded: %d", len(done))
-	add("- Not submitted: %d (due soon %d, overdue %d, other %d)", len(soon)+len(overdue)+len(open), len(soon), len(overdue), len(open))
+	missing := []int{len(soon) - unknown["due_soon"], len(overdue) - unknown["overdue"], len(open) - unknown["open"]}
+	add("- Not submitted: %d (due soon %d, overdue %d, other %d)", missing[0]+missing[1]+missing[2], missing[0], missing[1], missing[2])
+	if n := unknown["due_soon"] + unknown["overdue"] + unknown["open"]; n > 0 {
+		add("- Unknown whether submitted: %d (marked \"unknown\" above; Moodle did not say)", n)
+	}
+	if len(notOnline) > 0 {
+		add("- Without an online submission: %d (%s)", len(notOnline), strings.Join(notOnline, ", "))
+	}
 	add("")
 	add("> Limits: Turnitin (turnitintooltwo) is outside the standard web service API, so check it separately; quiz state: see moodle_quiz_status.")
 	return strings.Join(lines, "\n"), nil
