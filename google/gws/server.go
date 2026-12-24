@@ -1,5 +1,5 @@
-// Package gws is the Google MCP server of the google plugin: Gmail, Calendar
-// and Contacts tools ported from workspace-mcp 2.6.0 (taylorwilsdon/
+// Package gws is the Google MCP server of the google plugin: Gmail, Calendar,
+// Tasks and Contacts tools ported from workspace-mcp 2.6.0 (taylorwilsdon/
 // google_workspace_mcp, MIT) with the same tool names, input schemas and text
 // results. It calls the Google REST APIs directly with the linked account's
 // OAuth credentials.
@@ -95,6 +95,13 @@ func handlers() map[string]handler {
 		"manage_focus_time":    manageFocusTime,
 		"query_freebusy":       queryFreebusy,
 		"manage_calendar":      manageCalendar,
+
+		"list_task_lists":  tasksTool(listTaskLists),
+		"get_task_list":    tasksTool(getTaskList),
+		"manage_task_list": tasksTool(manageTaskList),
+		"list_tasks":       tasksTool(listTasks),
+		"get_task":         tasksTool(getTask),
+		"manage_task":      tasksTool(manageTask),
 
 		"list_contacts":         listContacts,
 		"get_contact":           getContact,
@@ -218,6 +225,10 @@ func errorResult(tool, email string, err error) *mcp.CallToolResult {
 		case api.Status == http.StatusUnauthorized || api.Status == http.StatusForbidden:
 			msg += fmt.Sprintf(". You might need to re-authenticate for user '%s'. LLM: Ask the user to link the Google account again from the CLIProxyAPI dashboard.", email)
 		}
+	}
+	var uncertain *uncertainError
+	if errors.As(err, &uncertain) {
+		msg += ". Google may have created it all the same: look before you try again."
 	}
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
 }
