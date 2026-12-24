@@ -28,7 +28,7 @@ time zone, `YYYY-MM-DD HH:MM`.
 | `moodle_site_info` | Site name, account, user id, Moodle version and the web service functions the token may call. |
 | `moodle_list_courses` | The enrolled courses, `- [shortname] fullname (ID n)`. |
 | `moodle_recent_updates` | JSON list of `core_course_get_updates_since` entries of the last `days` (default 7), newest first: `course_id`, `component`, `name`, `timeupdated`, `itemurl`, `time_text`. Courses whose updates Moodle refuses are skipped. |
-| `moodle_pending_assignments` | JSON list of unsubmitted assignments: `course`, `name`, `due`, `bucket` (`due_soon` within `ahead_days`, default 14; `overdue`; `open`), `days_left`, `status` (`new`, `draft`, ... or `unknown(<error code>)`). |
+| `moodle_pending_assignments` | JSON list of unsubmitted assignments: `course`, `name`, `due`, `bucket` (`due_soon` within `ahead_days`, default 14; `overdue`; `open`; `no_online_submission`), `days_left`, `status`. `new` (also without any attempt), `draft` and `reopened` are confirmed as not submitted. `unknown(<reason>)` means that Moodle did not say: its error code, `no_attempt_data` or `unexpected_status`. `no_online_submission` means that there is nothing to submit in Moodle. |
 | `moodle_weekly_digest` | Markdown brief: recent updates, due soon, overdue, other open assignments, counts. |
 | `moodle_quiz_status` | Markdown table of every quiz's attempt state (`submitted`, `in progress`, `not attempted`, `attempt abandoned`, `unverifiable`), window, attempts, best grade. `only_pending` drops submitted quizzes. |
 

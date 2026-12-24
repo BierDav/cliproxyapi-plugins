@@ -294,11 +294,25 @@ Output:
 
 - Included: assignments whose due date is unset, in the future, or at most
   `past_days` days ago. Sorted by due date, earliest first; no due date last.
-- `submission.status` is the user's (or, for a team assignment without an own
-  submission, the team's) `new`, `draft`, `submitted` or `reopened`; `none`
-  if there is no attempt, or if Moodle refused the status for that assignment
-  (for example missing permission). `graded` is true when the grading status
-  is `graded` or feedback carries a grade.
+- `submission.status` is the user's or, for a team assignment without an own
+  submission, the team's:
+
+  | Status | Meaning |
+  | --- | --- |
+  | `submitted` | Submitted. |
+  | `none`, `new`, `draft`, `reopened` | Moodle confirms that nothing is submitted: no attempt (`none`), or one that is open. |
+  | `no_online_submission` | The assignment takes no submission in Moodle (`submissionsenabled` is false), for example a grade for work in class. |
+  | `unknown` | Moodle did not say. It can be submitted or not. |
+
+- `submission.reason` is there only for `unknown`: Moodle's error code when it
+  refused the status of this assignment (for example `nopermissions`),
+  `no_attempt_data` when its answer has nothing about the user's own
+  submission (for example with a teacher's role in the course), or
+  `unexpected_status: <status>` for a status the plugin doesn't know.
+- `graded` is true when the grading status is `graded` or feedback carries a
+  grade.
+- When Moodle can't be reached for one of the assignments, the whole call
+  fails.
 - Unset dates are omitted.
 
 ## moodle_submit_text

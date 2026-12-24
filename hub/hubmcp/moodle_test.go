@@ -2,6 +2,7 @@ package hubmcp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -50,6 +51,9 @@ func newMoodleEnv(t *testing.T) *hub {
 						map[string]any{"id": 12, "cmid": 112, "name": "Recent", "duedate": now - 5*day},
 						map[string]any{"id": 13, "cmid": 113, "name": "Old", "duedate": now - 30*day},
 						map[string]any{"id": 14, "cmid": 114, "name": "No due date", "duedate": 0},
+						map[string]any{"id": 15, "cmid": 115, "name": "Nothing yet", "duedate": now + 2*day},
+						map[string]any{"id": 16, "cmid": 116, "name": "In class", "duedate": now + 2*day},
+						map[string]any{"id": 17, "cmid": 117, "name": "As a teacher", "duedate": now + 2*day},
 					}})
 				case "2":
 					courses = append(courses, map[string]any{"id": 2, "fullname": "Physics", "assignments": []any{
@@ -69,8 +73,12 @@ func newMoodleEnv(t *testing.T) *hub {
 				writeJSON(w, 200, map[string]any{"exception": "required_capability_exception", "errorcode": "nopermissions", "message": "no"})
 			case "21":
 				writeJSON(w, 200, map[string]any{"lastattempt": map[string]any{"submission": map[string]any{"status": "new"}, "teamsubmission": map[string]any{"status": "reopened", "timemodified": now}}})
+			case "15":
+				writeJSON(w, 200, map[string]any{"lastattempt": map[string]any{"submissionsenabled": true, "gradingstatus": "notgraded"}, "warnings": []any{}})
+			case "16":
+				writeJSON(w, 200, map[string]any{"lastattempt": map[string]any{"submissionsenabled": false, "gradingstatus": "notgraded"}, "warnings": []any{}})
 			default:
-				writeJSON(w, 200, map[string]any{})
+				writeJSON(w, 200, map[string]any{"warnings": []any{}})
 			}
 		default:
 			writeJSON(w, 200, map[string]any{"exception": "x", "errorcode": "invalidfunction", "message": "unknown"})
@@ -92,9 +100,9 @@ func TestMoodleAssignments(t *testing.T) {
 		wantIDs []int
 		wantErr string
 	}{
-		{name: "default past days", in: MoodleAssignmentsInput{}, wantIDs: []int{12, 21, 11, 14}},
-		{name: "future only", in: MoodleAssignmentsInput{PastDays: intPtr(0)}, wantIDs: []int{21, 11, 14}},
-		{name: "long window", in: MoodleAssignmentsInput{PastDays: intPtr(60)}, wantIDs: []int{13, 12, 21, 11, 14}},
+		{name: "default past days", in: MoodleAssignmentsInput{}, wantIDs: []int{12, 21, 15, 16, 17, 11, 14}},
+		{name: "future only", in: MoodleAssignmentsInput{PastDays: intPtr(0)}, wantIDs: []int{21, 15, 16, 17, 11, 14}},
+		{name: "long window", in: MoodleAssignmentsInput{PastDays: intPtr(60)}, wantIDs: []int{13, 12, 21, 15, 16, 17, 11, 14}},
 		{name: "one course", in: MoodleAssignmentsInput{CourseID: intPtr(2)}, wantIDs: []int{21}},
 		{name: "not enrolled", in: MoodleAssignmentsInput{CourseID: intPtr(9)}, wantErr: "not enrolled"},
 		{name: "bad past days", in: MoodleAssignmentsInput{PastDays: intPtr(-1)}, wantErr: "past_days"},
@@ -137,13 +145,19 @@ func TestMoodleAssignments(t *testing.T) {
 	checks := map[int]MoodleSubmission{
 		11: {Status: "draft", LastModified: "2026-12-05T12:00:00Z"},
 		12: {Status: "submitted", Graded: true, LastModified: "2026-11-30T12:00:00Z"},
-		14: {Status: "none"},
+		14: {Status: "unknown", Reason: "nopermissions"},
+		15: {Status: "none"},
+		16: {Status: "no_online_submission"},
+		17: {Status: "unknown", Reason: "no_attempt_data"},
 		21: {Status: "reopened", LastModified: "2026-12-06T12:00:00Z"},
 	}
 	for id, want := range checks {
 		if got := byID[id].Submission; got != want {
 			t.Errorf("assignment %d submission = %+v, want %+v", id, got, want)
 		}
+	}
+	if got, want := out.summary(), "7 assignment(s), 3 not submitted, 2 with an unknown status, 1 without an online submission."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
 	}
 	if byID[14].DueAt != "" {
 		t.Errorf("no due date rendered as %q", byID[14].DueAt)
@@ -156,5 +170,33 @@ func TestMoodleAssignments(t *testing.T) {
 	none := newHub(Accounts{}, Options{})
 	if _, err := none.moodleAssignments(context.Background(), MoodleAssignmentsInput{}); err == nil {
 		t.Fatal("unlinked moodle accepted")
+	}
+}
+
+// Every way in which Moodle can answer about one assignment.
+func TestMoodleSubmissionStates(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer string
+		want   MoodleSubmission
+	}{
+		"no submission yet": {`{"lastattempt":{"submissionsenabled":true}}`, MoodleSubmission{Status: "none"}},
+		// Moodle before submissionsenabled, or a site that leaves it out.
+		"no flag":           {`{"lastattempt":{}}`, MoodleSubmission{Status: "none"}},
+		"opened":            {`{"lastattempt":{"submissionsenabled":true,"submission":{"status":"new"}}}`, MoodleSubmission{Status: "new"}},
+		"handed in by team": {`{"lastattempt":{"submissionsenabled":true,"submission":{"status":"new"},"teamsubmission":{"status":"submitted"}}}`, MoodleSubmission{Status: "submitted"}},
+		"nothing about me":  {`{"gradingsummary":{"participantcount":20,"submissionsenabled":true}}`, MoodleSubmission{Status: "unknown", Reason: "no_attempt_data"}},
+		"new kind of state": {`{"lastattempt":{"submissionsenabled":true,"submission":{"status":"archived"}}}`, MoodleSubmission{Status: "unknown", Reason: "unexpected_status: archived"}},
+		"empty state":       {`{"lastattempt":{"submissionsenabled":true,"submission":{"status":""}}}`, MoodleSubmission{Status: "unknown", Reason: "unexpected_status"}},
+		"work in class":     {`{"lastattempt":{"submissionsenabled":false,"submission":{"status":"new"}},"feedback":{"grade":{"grade":"9"}}}`, MoodleSubmission{Status: "no_online_submission", Graded: true}},
+		// The teacher turned submissions off after this one.
+		"closed afterwards": {`{"lastattempt":{"submissionsenabled":false,"submission":{"status":"submitted"}}}`, MoodleSubmission{Status: "submitted"}},
+	} {
+		var status moodleStatus
+		if err := json.Unmarshal([]byte(tc.answer), &status); err != nil {
+			t.Fatal(err)
+		}
+		if got := status.summary(); got != tc.want {
+			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
+		}
 	}
 }
