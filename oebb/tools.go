@@ -148,6 +148,8 @@ func limit(n, standard, most int) (int, error) {
 	return n, nil
 }
 
+var viennaMain = regexp.MustCompile(`(?i)\bWien\s+Hauptbahnhof\b`)
+
 func searchStops(ctx context.Context, in StopsInput) (StopsOutput, error) {
 	query := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(in.Query), "?"))
 	n, err := limit(in.MaxResults, defaultStops, maxStops)
@@ -164,6 +166,9 @@ func searchStops(ctx context.Context, in StopsInput) (StopsOutput, error) {
 			Locations []location `json:"locL"`
 		} `json:"match"`
 	}
+	// The timetable answers "Wien Hauptbahnhof" with other stations only. Other
+	// towns are left alone: some have no "Hbf" and are found by "Hauptbahnhof".
+	query = viennaMain.ReplaceAllString(query, "Wien Hbf")
 	// The question mark asks for similar names too.
 	request := map[string]any{"input": map[string]any{"field": "S", "maxLoc": n, "loc": map[string]string{"type": "S", "name": query + "?"}}}
 	out := StopsOutput{Stops: []Stop{}}
