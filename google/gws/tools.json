@@ -622,6 +622,268 @@
   }
  },
  {
+  "name": "list_task_lists",
+  "title": "List Task Lists",
+  "description": "List all task lists for the user.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "max_results": {
+     "default": 1000,
+     "description": "Maximum number of task lists to return (default: 1000, max: 1000).",
+     "type": "integer"
+    },
+    "page_token": {
+     "default": null,
+     "description": "Token for pagination.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "name": "get_task_list",
+  "title": "Get Task List",
+  "description": "Get details of a specific task list.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "task_list_id": {
+     "description": "The ID of the task list to retrieve.",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "task_list_id"
+   ]
+  }
+ },
+ {
+  "name": "manage_task_list",
+  "title": "Manage Task List",
+  "description": "Manage task lists: create, update, delete, or clear completed tasks.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "The action to perform. Must be one of: \"create\", \"update\", \"delete\", \"clear_completed\".",
+     "type": "string"
+    },
+    "task_list_id": {
+     "default": null,
+     "description": "The ID of the task list. Required for \"update\", \"delete\", and \"clear_completed\" actions.",
+     "type": "string"
+    },
+    "title": {
+     "default": null,
+     "description": "The title for the task list. Required for \"create\" and \"update\" actions.",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "list_tasks",
+  "title": "List Tasks",
+  "description": "List all tasks in a specific task list.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "completed_max": {
+     "default": null,
+     "description": "Upper bound for completion date (RFC 3339 timestamp).",
+     "type": "string"
+    },
+    "completed_min": {
+     "default": null,
+     "description": "Lower bound for completion date (RFC 3339 timestamp).",
+     "type": "string"
+    },
+    "due_max": {
+     "default": null,
+     "description": "Last due date to include. A date such as \"2024-12-31\"; of an RFC 3339 timestamp only the date as written counts.",
+     "type": "string"
+    },
+    "due_min": {
+     "default": null,
+     "description": "First due date to include. A date such as \"2024-12-31\"; of an RFC 3339 timestamp only the date as written counts.",
+     "type": "string"
+    },
+    "max_results": {
+     "default": 20,
+     "description": "Maximum number of tasks to return. (default: 20, max: 10000). When there are more, the answer has a token for the next page.",
+     "type": "integer"
+    },
+    "page_token": {
+     "default": null,
+     "description": "Token for pagination.",
+     "type": "string"
+    },
+    "show_assigned": {
+     "default": false,
+     "description": "Whether to include assigned tasks (default: False).",
+     "type": "boolean"
+    },
+    "show_completed": {
+     "default": true,
+     "description": "Whether to include completed tasks (default: True). Note that show_hidden must also be true to show tasks completed in first party clients, such as the web UI and Google's mobile apps.",
+     "type": "boolean"
+    },
+    "show_deleted": {
+     "default": false,
+     "description": "Whether to include deleted tasks (default: False).",
+     "type": "boolean"
+    },
+    "show_hidden": {
+     "default": false,
+     "description": "Whether to include hidden tasks (default: False).",
+     "type": "boolean"
+    },
+    "task_list_id": {
+     "description": "The ID of the task list to retrieve tasks from.",
+     "type": "string"
+    },
+    "updated_min": {
+     "default": null,
+     "description": "Lower bound for last modification time (RFC 3339 timestamp).",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "task_list_id"
+   ]
+  }
+ },
+ {
+  "name": "get_task",
+  "title": "Get Task",
+  "description": "Get details of a specific task.",
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "task_id": {
+     "description": "The ID of the task to retrieve.",
+     "type": "string"
+    },
+    "task_list_id": {
+     "description": "The ID of the task list containing the task.",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "task_list_id",
+    "task_id"
+   ]
+  }
+ },
+ {
+  "name": "manage_task",
+  "title": "Manage Task",
+  "description": "Manage tasks (the to-dos in Google Calendar): create, update, complete, delete, or move tasks within task lists.",
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true
+  },
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "description": "The action to perform. Must be one of: \"create\", \"update\", \"delete\", \"move\".",
+     "type": "string"
+    },
+    "destination_task_list": {
+     "default": null,
+     "description": "Destination task list ID (for moving between lists). Used by \"move\" action.",
+     "type": "string"
+    },
+    "due": {
+     "default": null,
+     "description": "Due date. A date such as \"2024-12-31\"; of an RFC 3339 timestamp only the date as written counts. Google keeps no time of day. Used by \"create\" and \"update\" actions.",
+     "type": "string"
+    },
+    "notes": {
+     "default": null,
+     "description": "Notes/description for the task. Used by \"create\" and \"update\" actions.",
+     "type": "string"
+    },
+    "parent": {
+     "default": null,
+     "description": "Parent task ID (for subtasks). Used by \"create\" and \"move\" actions.",
+     "type": "string"
+    },
+    "previous": {
+     "default": null,
+     "description": "Previous sibling task ID (for positioning). Used by \"create\" and \"move\" actions.",
+     "type": "string"
+    },
+    "status": {
+     "default": null,
+     "description": "Task status (\"needsAction\" or \"completed\"). Used by \"update\" action.",
+     "type": "string"
+    },
+    "task_id": {
+     "default": null,
+     "description": "The ID of the task. Required for \"update\", \"delete\", and \"move\" actions.",
+     "type": "string"
+    },
+    "task_list_id": {
+     "description": "The ID of the task list. Required for all actions.",
+     "type": "string"
+    },
+    "title": {
+     "default": null,
+     "description": "The title of the task. Required for \"create\", optional for \"update\".",
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "action",
+    "task_list_id"
+   ]
+  }
+ },
+ {
   "name": "list_contacts",
   "title": "List Contacts",
   "description": "List contacts for the authenticated user, optionally as a full or incremental sync.",

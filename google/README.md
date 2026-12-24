@@ -1,7 +1,7 @@
 # Google
 
 This C-ABI plugin serves the `google` MCP server through the CLIProxyAPI MCP
-gateway: the Gmail, Google Calendar and Google Contacts tools of
+gateway: the Gmail, Google Calendar, Google Tasks and Google Contacts tools of
 [workspace-mcp](https://github.com/taylorwilsdon/google_workspace_mcp) v2.6.0
 (MIT), ported to Go with the same names, input schemas and output text. It
 also links Google accounts with Google's OAuth consent flow and keeps each
@@ -26,6 +26,7 @@ Install the library at
 | --- | --- |
 | Gmail | `search_gmail_messages`, `get_gmail_message_content`, `get_gmail_messages_content_batch`, `get_gmail_attachment_content`, `send_gmail_message`, `draft_gmail_message`, `get_gmail_thread_content`, `get_gmail_threads_content_batch`, `list_gmail_labels`, `manage_gmail_label`, `list_gmail_filters`, `manage_gmail_filter`, `modify_gmail_message_labels`, `batch_modify_gmail_message_labels` |
 | Calendar | `list_calendars`, `get_events`, `manage_event`, `manage_out_of_office`, `manage_focus_time`, `query_freebusy`, `manage_calendar` |
+| Tasks (the to-dos in Google Calendar) | `list_task_lists`, `get_task_list`, `manage_task_list`, `list_tasks`, `get_task`, `manage_task` |
 | Contacts | `list_contacts`, `get_contact`, `search_contacts`, `manage_contact`, `list_contact_groups`, `get_contact_group`, `manage_contacts_batch`, `manage_contact_group` |
 
 workspace-mcp's `start_google_auth` is not served: accounts are linked on the
@@ -40,8 +41,43 @@ host and answers with its path; files there are removed after an hour.
 from inside that directory, and fetch `url` attachments only from public
 addresses.
 
+### Google Tasks for scripts
+
+The Tasks tools answer with structured content besides workspace-mcp's text,
+which shortens notes.
+
+| Tool | Structured content |
+| --- | --- |
+| `list_task_lists` | `{"task_lists": [{"id", "title", "updated"}], "next_page_token"}` |
+| `get_task_list`; `manage_task_list` with `create` or `update` | `{"task_list": {…}}` |
+| `list_tasks` | `{"tasks": [{…}], "next_page_token"}` |
+| `get_task`; `manage_task` with `create`, `update` or `move` | `{"task": {…}}` |
+| `manage_task` and `manage_task_list` with `delete`, `clear_completed` | `{"deleted_task_id"}`, `{"deleted_task_list_id"}`, `{"cleared_task_list_id"}` |
+
+```json
+{"id": "dDE", "title": "Essay", "notes": "", "due": "2027-01-07", "completed": false,
+ "position": "00000000000000000001", "updated": "2026-12-24T12:00:00.000Z", "url": "https://tasks.google.com/task/dDE"}
+```
+
+- `next_page_token` is always there: `null` means that this was everything.
+  `list_tasks` returns 20 tasks unless `max_results` (up to 10000) says more.
+- `due` is a date or `null`. Google keeps no time of day, and it is the day the
+  to-do shows in the calendar, not the separate deadline that Google Tasks also
+  has. When you set it, a timestamp counts with the date as it is written, so
+  a midnight in Vienna doesn't end up on the day before.
+- Completed tasks have `"completed": true` and `completed_at`. Google hides
+  tasks completed in its own apps, so ask with `show_hidden: true` too to get
+  them all.
+- To complete a task, call `manage_task` with `action: "update"` and
+  `status: "completed"`; `"needsAction"` opens it again.
+- When the answer to a creation is lost, the error says that Google may have
+  created it all the same. Look before you try again.
+
 ### Differences from workspace-mcp
 
+- The Tasks tools take a date (`2027-01-07`) as well as a timestamp for `due`,
+  `due_min` and `due_max`. `manage_task` sends Google only the changed fields
+  instead of replacing the task.
 - `get_gmail_message_content` with `full: true` returns the whole message
   inline, as workspace-mcp does in stateless mode; there is no five-minute
   page cache, so later pages are rendered from the message again.
@@ -59,7 +95,8 @@ addresses.
 ## Setting up the OAuth client
 
 1. In the Google Cloud console, create a project (or pick one) and enable the
-   **Gmail API**, **Google Calendar API** and **People API**.
+   **Gmail API**, **Google Calendar API**, **Google Tasks API** and
+   **People API**.
 2. Configure the OAuth consent screen. While the app is in testing, add the
    Google accounts you will link as test users; refresh tokens of a testing
    app expire after seven days, so publish the app for lasting links.
@@ -73,8 +110,8 @@ addresses.
 
 1. Start a **Google** sign-in on the dashboard's credentials page (or
    `GET /v8/management/oauth/auth-url?provider=mcp-google`) and open its
-   link. It is Google's consent page, asking for Gmail, Calendar and Contacts
-   access offline, with PKCE.
+   link. It is Google's consent page, asking for Gmail, Calendar, Tasks and
+   Contacts access offline, with PKCE.
 2. Google redirects to the callback page the plugin serves. The page posts
    the authorization code to the host's OAuth callback
    (`POST /v0/management/oauth-callback`), which accepts it only for a pending
@@ -94,6 +131,15 @@ configured client later does not break existing links; a credential without
 account again replaces its file; deleting the credential unlinks the account.
 Every twelve hours the host refreshes the credential, which asks Google for
 an access token, so a revoked link shows as a failed credential.
+
+### Accounts linked before Google Tasks
+
+Version 0.2.0 added the Google Tasks scope. An account linked before keeps its
+Gmail, Calendar and Contacts tools; its Tasks tools answer that the account is
+linked without access to Google Tasks. To add it, enable the **Google Tasks
+API** in the OAuth client's project, then link the same account again and leave
+the box for your tasks ticked on Google's page. If the API is not enabled, the
+Tasks tools say so.
 
 If Google returns no refresh token (it sends one only on the first consent of
 an account), remove the app's access at

@@ -1,6 +1,6 @@
 // Package main is the Google plugin: it serves the "google" MCP server
-// (Gmail, Calendar and Contacts tools ported from workspace-mcp) and links
-// Google accounts with Google's OAuth consent flow. Each linked account is
+// (Gmail, Calendar, Tasks and Contacts tools ported from workspace-mcp) and
+// links Google accounts with Google's OAuth consent flow. Each linked account is
 // an "mcp-google" host credential, which other plugins (the hub) read too.
 //
 // The sign-in sends the browser to Google with a redirect to a page this
@@ -37,7 +37,7 @@ import (
 
 const providerKey = "mcp-google"
 const pluginID = "cliproxyapi-google"
-const pluginVersion = "0.1.0"
+const pluginVersion = "0.2.0"
 
 // loginLifetime is how long a started sign-in waits for Google's answer.
 const loginLifetime = 15 * time.Minute
@@ -56,8 +56,9 @@ var (
 	signInClient = &http.Client{Timeout: 30 * time.Second}
 )
 
-// googleScopes are requested when an account is linked: Gmail, Calendar and
-// Contacts as workspace-mcp uses them, plus the identity scopes.
+// googleScopes are requested when an account is linked: Gmail, Calendar, Tasks
+// and Contacts as workspace-mcp uses them, plus the identity scopes. Accounts
+// linked before a scope was added keep working without it.
 var googleScopes = []string{
 	"openid",
 	"https://www.googleapis.com/auth/userinfo.email",
@@ -71,6 +72,7 @@ var googleScopes = []string{
 	"https://www.googleapis.com/auth/calendar",
 	"https://www.googleapis.com/auth/calendar.readonly",
 	"https://www.googleapis.com/auth/calendar.events",
+	"https://www.googleapis.com/auth/tasks",
 	"https://www.googleapis.com/auth/contacts",
 	"https://www.googleapis.com/auth/contacts.readonly",
 	"https://www.googleapis.com/auth/contacts.other.readonly",
@@ -84,7 +86,7 @@ func host() framework.Host { return framework.Host{Call: hostCall} }
 var server = mcpserver.New(mcpserver.Info{
 	Name:        "google",
 	Title:       "Google",
-	Description: "Gmail, Google Calendar and Google Contacts of the linked Google account.",
+	Description: "Gmail, Google Calendar, Google Tasks (to-dos) and Google Contacts of the linked Google account.",
 })
 
 var plugin = newPlugin()

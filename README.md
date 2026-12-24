@@ -18,7 +18,7 @@ all of them are built on the shared framework:
 | [`moodle/`](moodle) | `cliproxyapi-moodle.so` | MCP server `moodle`: courses, assignments and updates of linked Moodle sites |
 | [`hub/`](hub) | `cliproxyapi-hub.so` | MCP server `hub`: contacts, mail changes and Moodle submissions across the linked Google, mail and Moodle accounts |
 | [`mail/`](mail) | `cliproxyapi-mail.so` | MCP server `mail`: IMAP and JMAP mailboxes, linked from the dashboard |
-| [`google/`](google) | `cliproxyapi-google.so` | MCP server `google`: Gmail, Calendar and Contacts of a linked Google account |
+| [`google/`](google) | `cliproxyapi-google.so` | MCP server `google`: Gmail, Calendar, Tasks and Contacts of a linked Google account |
 | [`googlehome/`](googlehome) | `cliproxyapi-googlehome.so` | MCP server `googlehome`: Google Home devices (Rust library) |
 | [`matrix/`](matrix) | `cliproxyapi-matrix.so` | MCP server `matrix`: a linked Matrix account with end-to-end encryption (Rust library) |
 | [`framework/`](framework) | | shared plugin runtime |
