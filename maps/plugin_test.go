@@ -45,7 +45,12 @@ func install(t *testing.T, f *fake, config string) {
 
 func ask(t *testing.T, arguments string) string {
 	t.Helper()
-	raw, failed := plugin.Call(mcpserver.MethodToolsCall, []byte(`{"server":"maps","name":"search_places","arguments":`+arguments+`}`))
+	return call(t, "search_places", arguments)
+}
+
+func call(t *testing.T, tool, arguments string) string {
+	t.Helper()
+	raw, failed := plugin.Call(mcpserver.MethodToolsCall, []byte(`{"server":"maps","name":"`+tool+`","arguments":`+arguments+`}`))
 	if failed {
 		t.Fatalf("call failed: %s", raw)
 	}
@@ -109,6 +114,51 @@ func TestGoogleFailures(t *testing.T) {
 			got := ask(t, `{"query":"q"}`)
 			if !strings.Contains(got, `"isError":true`) || !strings.Contains(got, c.want) || strings.Contains(got, "secret-") || strings.Contains(got, "I think") {
 				t.Errorf("result = %s", got)
+			}
+		})
+	}
+}
+
+const walk = `{"routes":[{"distanceMeters":2140,"duration":"1710s","encodedPolyline":"_p~iF~ps|U","attribution":{"title":"A to B","url":"https://maps.google.com/dir"}}]}`
+
+func TestRoutes(t *testing.T) {
+	f := &fake{status: 200, body: walk}
+	install(t, f, "api_key: secret-key")
+	points := `"points":[{"latitude":48.29,"longitude":14.291},{"latitude":48.306,"longitude":14.2865},{"latitude":48.3085,"longitude":14.2888}]`
+	if got := call(t, "compute_route", `{`+points+`,"travel":"walk"}`); !strings.Contains(got, `2.1 km, 29 min on foot, without live traffic\n\nWarning: Walking routes are in beta and might sometimes be missing clear sidewalks or pedestrian paths.\n\nSource (Google Maps): A to B: https://maps.google.com/dir`) || strings.Contains(got, "secret-key") {
+		t.Errorf("result = %s", got)
+	}
+	if got := call(t, "compute_route", `{`+points+`,"travel":"walk","shape":true}`); !strings.Contains(got, `\"polyline\":\"_p~iF~ps|U\"`) || !strings.Contains(got, `\"duration_seconds\":1710`) {
+		t.Errorf("result with its shape = %s", got)
+	}
+	want := `{"destination":{"latLng":{"latitude":48.3085,"longitude":14.2888}},"includePolyline":true,"intermediateWaypoints":[{"latLng":{"latitude":48.306,"longitude":14.2865}}],"origin":{"latLng":{"latitude":48.29,"longitude":14.291}},"travelMode":"WALK"}`
+	if len(f.sent) != 2 || f.sent[1]["url"] != routeEndpoint || string(f.sent[1]["body"].([]byte)) != want {
+		t.Errorf("sent = %s to %v", f.sent[len(f.sent)-1]["body"], f.sent[len(f.sent)-1]["url"])
+	}
+}
+
+func TestRouteFailures(t *testing.T) {
+	point := `{"latitude":48.3,"longitude":14.3}`
+	two := `[` + point + `,` + point + `]`
+	for name, c := range map[string]struct {
+		f           fake
+		input, want string
+		sent        int
+	}{
+		"one point":  {fake{}, `{"points":[` + point + `]}`, "2 to 12", 0},
+		"too many":   {fake{}, `{"points":[` + strings.Repeat(point+",", 12) + point + `]}`, "2 to 12", 0},
+		"by train":   {fake{}, `{"points":` + two + `,"travel":"transit"}`, "drive or walk", 0},
+		"off earth":  {fake{}, `{"points":[` + point + `,{"latitude":91,"longitude":0}]}`, "out of range", 0},
+		"no route":   {fake{status: 200, body: `{}`}, `{"points":` + two + `}`, "found no route", 1},
+		"no time":    {fake{status: 200, body: `{"routes":[{"distanceMeters":5}]}`}, `{"points":` + two + `}`, "unreadable", 1},
+		"limit":      {fake{status: 429}, `{"points":` + two + `}`, "limit is used up", 1},
+		"unreadable": {fake{status: 200, body: `<html>`}, `{"points":` + two + `}`, "unreadable", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			install(t, &c.f, "api_key: secret-key")
+			got := call(t, "compute_route", c.input)
+			if !strings.Contains(got, `"isError":true`) || !strings.Contains(got, c.want) || len(c.f.sent) != c.sent {
+				t.Errorf("sent %d, result = %s", len(c.f.sent), got)
 			}
 		})
 	}
