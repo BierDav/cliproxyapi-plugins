@@ -51,6 +51,7 @@ func newOverviewMoodle(t *testing.T) {
 						map[string]any{"id": 12, "name": "Late", "duedate": now - 5*day},
 						map[string]any{"id": 13, "name": "Done", "duedate": now + day},
 						map[string]any{"id": 14, "name": "Hidden", "duedate": 0},
+						map[string]any{"id": 15, "name": "In class", "duedate": now - day},
 					}})
 				case "2":
 					courses = append(courses, map[string]any{"id": 2, "fullname": "Physics", "assignments": []any{
@@ -67,8 +68,10 @@ func newOverviewMoodle(t *testing.T) {
 				writeJSON(w, 200, map[string]any{"lastattempt": map[string]any{"submission": map[string]any{"status": "submitted"}, "gradingstatus": "graded"}})
 			case "14":
 				writeJSON(w, 200, map[string]any{"exception": "x", "errorcode": "nopermissions", "message": "no"})
+			case "15":
+				writeJSON(w, 200, map[string]any{"lastattempt": map[string]any{"submissionsenabled": false}})
 			default:
-				writeJSON(w, 200, map[string]any{})
+				writeJSON(w, 200, map[string]any{"lastattempt": map[string]any{"submissionsenabled": true}})
 			}
 		case "mod_quiz_get_quizzes_by_courses":
 			if f.Get("courseids[0]") != "1" {
@@ -158,7 +161,8 @@ func TestPendingAssignments(t *testing.T) {
 		}
 		got = append(got, it["name"].(string)+"/"+it["bucket"].(string)+"/"+days+"/"+it["status"].(string)+"/"+it["course"].(string))
 	}
-	want := []string{"Soon/due_soon/3/draft/Math", "Late/overdue/-5/new/Math", "Hidden/open/null/unknown(nopermissions)/Math", "Later/open/null/new/Physics"}
+	want := []string{"Soon/due_soon/3/draft/Math", "Late/overdue/-5/new/Math", "Hidden/open/null/unknown(nopermissions)/Math",
+		"In class/no_online_submission/-1/no_online_submission/Math", "Later/open/null/new/Physics"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("pending = %v", got)
 	}
@@ -168,6 +172,29 @@ func TestPendingAssignments(t *testing.T) {
 	text, _ = callText(t, cs, "moodle_pending_assignments", map[string]any{"course_ids": []int{}})
 	if text != "No unsubmitted assignments." {
 		t.Fatalf("none = %q", text)
+	}
+}
+
+// Every way in which Moodle can answer about one assignment.
+func TestSubmissionStates(t *testing.T) {
+	for answer, want := range map[string]string{
+		`{"lastattempt":{"submissionsenabled":true}}`:                                             "new",
+		`{"lastattempt":{}}`:                                                                      "new",
+		`{"lastattempt":{"submission":{"status":"reopened"}}}`:                                    "reopened",
+		`{"lastattempt":{"submission":{"status":"new"},"teamsubmission":{"status":"submitted"}}}`: "submitted",
+		`{"warnings":[]}`: "unknown(no_attempt_data)",
+		`{"lastattempt":{"submission":{"status":"archived"}}}`:                             "unknown(unexpected_status: archived)",
+		`{"lastattempt":{"submission":{"status":""}}}`:                                     "unknown(unexpected_status)",
+		`{"lastattempt":{"submissionsenabled":false,"submission":{"status":"new"}}}`:       "no_online_submission",
+		`{"lastattempt":{"submissionsenabled":false,"submission":{"status":"submitted"}}}`: "submitted",
+	} {
+		var status submissionStatus
+		if err := json.Unmarshal([]byte(answer), &status); err != nil {
+			t.Fatal(err)
+		}
+		if got := status.state(); got != want {
+			t.Errorf("%s = %s, want %s", answer, got, want)
+		}
 	}
 }
 
@@ -182,8 +209,9 @@ func TestWeeklyDigest(t *testing.T) {
 		"## 1. New in the last 7 days\n\n| Course | Item | Updated |\n|---|---|---|\n| Math | fileslastmodified | 2026-12-05 12:00 |\n| Math | configuration | 2026-12-04 12:00 |",
 		"## 2. Due in the next 30 days and not submitted\n\n| Course | Assignment | Due | Left |\n|---|---|---|---|\n| Math | Soon | 2026-12-09 12:00 | 3 days |\n| Physics | Later | 2026-12-26 12:00 | 20 days |",
 		"## 3. Overdue and still not submitted\n\n| Course | Assignment | Due | Overdue |\n|---|---|---|---|\n| Math | Late | 2026-12-01 12:00 | 5 days |",
-		"## 4. Not submitted, no deadline pressure\n\n- Math | Hidden | due: unset",
-		"- Submitted/graded: 1\n- Not submitted: 4 (due soon 2, overdue 1, other 1)",
+		"## 4. Not submitted, no deadline pressure\n\n- Math | Hidden (unknown(nopermissions)) | due: unset",
+		"- Submitted/graded: 1\n- Not submitted: 3 (due soon 2, overdue 1, other 0)\n" +
+			"- Unknown whether submitted: 1 (marked \"unknown\" above; Moodle did not say)\n- Without an online submission: 1 (In class)",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("digest lacks %q:\n%s", want, text)
