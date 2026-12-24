@@ -1,0 +1,1 @@
+{"ver":"1.45","lang":"deu","id":"1","err":"OK","svcResL":[{"meth":"TripSearch","err":"H9360","errTxt":"HAFAS Kernel: Date outside of the timetable period.","errTxtOut":"Fehler bei der Datumseingabe oder Datum außerhalb der Fahrplanperiode (22.10.2026 - 11.12.2027)"}]}
