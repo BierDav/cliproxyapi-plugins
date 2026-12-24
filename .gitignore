@@ -12,6 +12,7 @@ __pycache__/
 /github-actions/cliproxyapi-github-actions
 /library/cliproxyapi-library
 /maps/cliproxyapi-maps
+/oebb/cliproxyapi-oebb
 /moodle/cliproxyapi-moodle
 /hub/cliproxyapi-hub
 /mail/cliproxyapi-mail

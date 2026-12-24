@@ -1,0 +1,1 @@
+{"ver":"1.45","lang":"deu","id":"1","err":"OK","svcResL":[{"meth":"TripSearch","err":"H9380","errTxt":"HAFAS Kernel: Departure/Arrival/Intermediate or equivalent stations defined more than once.","errTxtOut":"Gleiche/äquivalente Haltestelle für Start, Ziel oder Via"}]}
