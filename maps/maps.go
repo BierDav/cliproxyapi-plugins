@@ -61,13 +61,18 @@ type RouteInput struct {
 	Shape  bool       `json:"shape,omitempty" jsonschema:"only for drawing the route on a map: answer with JSON that has its line along the streets as an encoded polyline"`
 }
 
+// walkWarning is what Google wants shown with every walking route.
+const walkWarning = "Walking routes are in beta and might sometimes be missing clear sidewalks or pedestrian paths."
+
 // RouteOutput is a route along the streets, without live traffic.
 type RouteOutput struct {
 	DistanceMeters  int    `json:"distance_meters"`
 	DurationSeconds int    `json:"duration_seconds"`
 	Travel          string `json:"travel"`
 	Attribution     string `json:"attribution"`
-	URL             string `json:"url,omitempty"`
+	Title           string `json:"title"`
+	URL             string `json:"url"`
+	Warning         string `json:"warning,omitempty"`
 	Polyline        string `json:"polyline,omitempty"`
 }
 
@@ -92,7 +97,7 @@ func newServer(key string) *mcp.Server {
 		Name: "compute_route",
 		Description: "Ask Google Maps how far it is and how long it takes along the streets, by car or on foot, through 2 to 12 points in order. " +
 			"Read-only; it opens nothing and starts no navigation, and the time doesn't count live traffic. " +
-			"Show its link directly after the answer, labelled Google Maps. When it fails, tell the user why instead of guessing.",
+			"Show its source directly after the answer, as a link labelled Google Maps, and its warning when it has one. When it fails, tell the user why instead of guessing.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &openWorld},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in RouteInput) (*mcp.CallToolResult, RouteOutput, error) {
 		out, err := route(ctx, key, in)
@@ -112,7 +117,11 @@ func (o RouteOutput) text() string {
 	if o.Travel == "walk" {
 		by = "on foot"
 	}
-	return fmt.Sprintf("%.1f km, %d min %s, without live traffic\n\nSource (%s): %s", float64(o.DistanceMeters)/1000, (o.DurationSeconds+30)/60, by, o.Attribution, o.URL)
+	text := fmt.Sprintf("%.1f km, %d min %s, without live traffic", float64(o.DistanceMeters)/1000, (o.DurationSeconds+30)/60, by)
+	if o.Warning != "" {
+		text += "\n\nWarning: " + o.Warning
+	}
+	return text + fmt.Sprintf("\n\nSource (%s): %s: %s", o.Attribution, o.Title, o.URL)
 }
 
 func (o SearchOutput) text() string {
@@ -192,21 +201,26 @@ func route(ctx context.Context, key string, in RouteInput) (RouteOutput, error) 
 			Duration       string `json:"duration"`
 			Polyline       string `json:"encodedPolyline"`
 			Attribution    struct {
-				URL string `json:"url"`
+				Title string `json:"title"`
+				URL   string `json:"url"`
 			} `json:"attribution"`
 		} `json:"routes"`
 	}
 	if json.Unmarshal(body, &res) != nil {
 		return RouteOutput{}, errors.New("Google returned an unreadable answer")
 	}
-	if len(res.Routes) == 0 || in.Shape && res.Routes[0].Polyline == "" {
+	if len(res.Routes) == 0 {
 		return RouteOutput{}, errors.New("Google Maps found no route between these points")
 	}
 	r := res.Routes[0]
-	took, _ := time.ParseDuration(r.Duration)
-	out := RouteOutput{DistanceMeters: r.DistanceMeters, DurationSeconds: int(took.Seconds()), Travel: "drive", Attribution: "Google Maps", URL: r.Attribution.URL, Polyline: r.Polyline}
+	took, err := time.ParseDuration(r.Duration)
+	if err != nil || r.Attribution.URL == "" {
+		return RouteOutput{}, errors.New("Google returned an unreadable answer")
+	}
+	out := RouteOutput{DistanceMeters: r.DistanceMeters, DurationSeconds: int(took.Seconds()), Travel: "drive",
+		Attribution: "Google Maps", Title: r.Attribution.Title, URL: r.Attribution.URL, Polyline: r.Polyline}
 	if mode == "WALK" {
-		out.Travel = "walk"
+		out.Travel, out.Warning = "walk", walkWarning
 	}
 	return out, nil
 }

@@ -22,7 +22,7 @@ opens no app and starts no navigation.
 
 `compute_route` takes 2 to 12 `points` in order and how to `travel` (`drive` or
 `walk`). It returns the distance and time along the streets, without live
-traffic, and a `url` to show with them. With `shape` it answers with JSON that also has the route's line as an
+traffic, the source to show with them and, on foot, a `warning`. With `shape` it answers with JSON that also has the route's line as an
 encoded `polyline`, for an app that draws it on a Google map.
 
 ## Setup
@@ -52,6 +52,7 @@ higher rate.
 
 - Show the sources directly after the answer, as links attributed to Google
   Maps. An answer without sources is an error here.
+- Show the `warning` with every walking route, also one drawn on a map.
 - Don't use the tool with a model whose provider trains on its input, such as
   one on the Gemini API's free tier. The plugin can't see which model asks.
 - Before you draw the places on a map that is not Google's, check that your
