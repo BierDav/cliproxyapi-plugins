@@ -130,6 +130,23 @@ func TestSearchStops(t *testing.T) {
 	}
 }
 
+func TestViennaMainStationIsSearchedAsHbf(t *testing.T) {
+	f := &timetable{body: recorded(t, "stops")}
+	install(t, f)
+	for query, want := range map[string]string{
+		"Wien Hauptbahnhof":  "Wien Hbf?",
+		"wien hauptbahnhof":  "Wien Hbf?",
+		"Krems Hauptbahnhof": "Krems Hauptbahnhof?",
+	} {
+		if r := call(t, "search_stops", `{"query":"`+query+`"}`); r.IsError {
+			t.Fatalf("search_stops = %+v", r)
+		}
+		if got := f.sent["input"].(map[string]any)["loc"].(map[string]any)["name"]; got != want {
+			t.Errorf("%q was sent as %q, want %q", query, got, want)
+		}
+	}
+}
+
 func TestBusTwoWeeksAheadHasPlannedTimesOnly(t *testing.T) {
 	f := &timetable{body: recorded(t, "bus")}
 	install(t, f)
