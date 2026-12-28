@@ -35,6 +35,7 @@ plugins:
       public_base_url: https://ai.example.com
       pool: gcp
       models: gemini-4-hydrogen
+      transcribe_models: gemini-transcribe-1
       vertex_models: gemini-4-neon
       vertex_credit: "269.43"
 ```
@@ -43,6 +44,9 @@ plugins:
 account serves. It defaults to `gemini-3.1-flash-lite`. Only models the Free
 tier allows are useful here; Google rejects the others with a quota of 0.
 `pool` is the shared model prefix and defaults to `gcp`.
+`transcribe_models` lists the speech-to-text models, which every enrolled
+account serves too (see "Speech to text"). It defaults to
+`gemini-transcribe-1`.
 
 `vertex_models` lists models served through Vertex AI, for example with Google
 Cloud trial credits. It is empty by default. When it is set, enrollment also
@@ -108,6 +112,42 @@ Gemini, OpenAI Chat Completions and OpenAI Responses requests.
 Enrollment still checks each new key with `gemini-3.1-flash-lite`.
 The plugin checks billing at enrollment; keep billing unlinked on the project
 to continue using the Free tier.
+
+## Speech to text
+
+`<pool>/gemini-transcribe-1` writes speech down with the accounts' existing
+keys; accounts enrolled earlier need no new sign-in. Send it to
+`POST /v1/chat/completions` as an `input_audio` part, the same request that
+[Claude Voice](../claude-voice/README.md#requests) takes. The answer's message
+is the transcript; `stream: true` sends it as one delta.
+
+```json
+{
+  "model": "gcp/gemini-transcribe-1",
+  "keyterms": ["Ada Lovelace", "Kubernetes"],
+  "messages": [{"role": "user", "content": [
+    {"type": "input_audio", "input_audio": {"format": "wav", "data": "<base64>"}}
+  ]}]
+}
+```
+
+- `format` is `wav` (16-bit PCM, any rate and channel count) or `pcm16` (raw
+  16 kHz mono 16-bit), up to seven minutes per request.
+- `language` is a hint such as `de` or `en-US`. Without it Google detects the
+  language, also when it changes mid-sentence.
+- `keyterms` are names and terms to expect, up to 1000.
+- `transcription_mode` is `smart` (the default: no filler words or false
+  starts, self-corrections applied) or `verbatim`.
+- `voice_session` sends an utterance in pieces while it is said, as for
+  [Claude Voice](../claude-voice/README.md#voice-sessions). Gemini transcribes
+  it whole, so pieces before the final one answer with an empty message. The
+  plugin keeps the audio in memory until the transcript is there, or for 45
+  seconds without a new piece.
+
+Requests are sent with `store: false`, so Google does not keep them as
+interactions. Google's Free tier allows each project 300 requests a day for
+this model (December 2026); when an account has used them up, the gateway moves
+to the next, also in the middle of a voice session.
 
 ## HTTP 429 and cooldown
 

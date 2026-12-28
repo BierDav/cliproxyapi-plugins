@@ -341,7 +341,7 @@ func TestEnrollThenRunClassification(t *testing.T) {
 		t.Fatal(err)
 	}
 	models := result.(pluginapi.ModelResponse).Models
-	if len(models) != 2 || models[0].ID != "gcp/"+pooledModel || models[1].ID != "gcp/"+probeModel ||
+	if len(models) != 3 || models[0].ID != "gcp/"+pooledModel || models[1].ID != "gcp/"+probeModel || models[2].ID != transcribeModel ||
 		models[0].DisplayName != "Gemini 4 Hydrogen · Free" {
 		t.Fatalf("expected the configured models in the gcp pool, got %+v", models)
 	}
@@ -445,10 +445,13 @@ func TestEnrollVertexThenServeBothTiers(t *testing.T) {
 		t.Fatal(err)
 	}
 	models := result.(pluginapi.ModelResponse).Models
-	if len(models) != 3 || models[2].ID != "gcp/"+vertexModel || models[2].DisplayName != "Gemini 4 Neon · Vertex" {
+	if len(models) != 4 || models[2].ID != transcribeModel || models[3].ID != "gcp/"+vertexModel || models[3].DisplayName != "Gemini 4 Neon · Vertex" {
 		t.Fatalf("expected the Vertex model beside the Free models, got %+v", models)
 	}
 	for _, m := range models {
+		if m.ID == transcribeModel {
+			continue // speech to text doesn't think
+		}
 		if m.Thinking == nil || len(m.Thinking.Levels) == 0 {
 			t.Fatalf("expected %s to declare thinking support, or the host strips thinkingConfig", m.ID)
 		}

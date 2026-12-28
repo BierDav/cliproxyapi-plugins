@@ -15,6 +15,7 @@ import (
 
 	"github.com/BierDav/cliproxyapi-plugins/framework"
 	"github.com/BierDav/cliproxyapi-plugins/framework/abi"
+	"github.com/BierDav/cliproxyapi-plugins/framework/speech"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 	"gopkg.in/yaml.v3"
@@ -68,7 +69,7 @@ func parseConfig(configYAML []byte) (pluginConfig, error) {
 	}
 	cfg := defaultConfig()
 	if lang := strings.TrimSpace(doc.Language); lang != "" {
-		if !validLanguage(lang) {
+		if !speech.ValidLanguage(lang) {
 			return pluginConfig{}, fmt.Errorf("Invalid Claude Voice default_language %q", lang)
 		}
 		cfg.Language = lang
