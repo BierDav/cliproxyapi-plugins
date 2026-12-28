@@ -1,4 +1,4 @@
-package main
+package speech
 
 import (
 	"encoding/binary"
@@ -6,10 +6,9 @@ import (
 	"fmt"
 )
 
-// wavToPCM turns a RIFF WAV file of 16-bit PCM into 16 kHz mono PCM, the only
-// audio the dictation stream takes: channels are averaged and other sample
-// rates resampled linearly.
-func wavToPCM(data []byte) ([]byte, error) {
+// PCM turns a RIFF WAV file of 16-bit PCM into 16 kHz mono PCM: channels are
+// averaged and other sample rates resampled linearly.
+func PCM(data []byte) ([]byte, error) {
 	if len(data) < 12 || string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
 		return nil, errors.New("not a RIFF WAVE file")
 	}
@@ -74,8 +73,8 @@ func wavToPCM(data []byte) ([]byte, error) {
 		}
 		mono[i] = int16(sum / int(channels))
 	}
-	if rate != sampleRate {
-		mono = resample(mono, int(rate), sampleRate)
+	if rate != SampleRate {
+		mono = resample(mono, int(rate), SampleRate)
 	}
 	out := make([]byte, len(mono)*2)
 	for i, s := range mono {
@@ -101,4 +100,22 @@ func resample(in []int16, from, to int) []int16 {
 		out[i] = int16(float64(in[j])*(1-frac) + float64(in[j+1])*frac)
 	}
 	return out
+}
+
+// WAV puts 16 kHz mono 16-bit PCM into a WAV file.
+func WAV(pcm []byte) []byte {
+	out := make([]byte, 0, 44+len(pcm))
+	out = append(out, "RIFF"...)
+	out = binary.LittleEndian.AppendUint32(out, uint32(36+len(pcm)))
+	out = append(out, "WAVEfmt "...)
+	out = binary.LittleEndian.AppendUint32(out, 16)
+	out = binary.LittleEndian.AppendUint16(out, 1) // PCM
+	out = binary.LittleEndian.AppendUint16(out, 1) // mono
+	out = binary.LittleEndian.AppendUint32(out, SampleRate)
+	out = binary.LittleEndian.AppendUint32(out, BytesPerSecond)
+	out = binary.LittleEndian.AppendUint16(out, 2) // bytes per frame
+	out = binary.LittleEndian.AppendUint16(out, 16)
+	out = append(out, "data"...)
+	out = binary.LittleEndian.AppendUint32(out, uint32(len(pcm)))
+	return append(out, pcm...)
 }
