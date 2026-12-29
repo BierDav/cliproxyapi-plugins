@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BierDav/cliproxyapi-plugins/framework/speech"
 	"github.com/gorilla/websocket"
 )
 
@@ -19,7 +20,7 @@ import (
 // point it at a local server.
 var voiceURL = "wss://api.anthropic.com/api/ws/speech_to_text/voice_stream"
 
-const sampleRate = 16000
+const sampleRate = speech.SampleRate
 
 // chunkBytes is 100 ms of audio, the size Claude Code sends.
 const chunkBytes = sampleRate / 10 * 2

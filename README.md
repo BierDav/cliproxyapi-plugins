@@ -9,7 +9,7 @@ all of them are built on the shared framework:
 | --- | --- | --- |
 | [`jetbrains/`](jetbrains) | `cliproxyapi-jetbrains.so` | JetBrains AI |
 | [`make/`](make) | `cliproxyapi-make.so` | Make AI Agents |
-| [`gemini-free/`](gemini-free) | `cliproxyapi-gemini-free.so` | Gemini Developer API Free tier |
+| [`gemini-free/`](gemini-free) | `cliproxyapi-gemini-free.so` | Gemini Developer API Free tier, with speech to text |
 | [`claude-voice/`](claude-voice) | `cliproxyapi-claude-voice.so` | Speech to text with Claude's dictation, on the host's Claude accounts |
 | [`github-actions/`](github-actions) | `cliproxyapi-github-actions.so` | GitHub personal access tokens for GitHub Actions, added from the dashboard, with each account's Actions minutes |
 | [`library/`](library) | `cliproxyapi-library.so` | MCP server: search library sources (Z-Library) and download documents |
@@ -43,6 +43,8 @@ all of them are built on the shared framework:
   gateway, for plugins that provide MCP tools. This needs the CLIProxyAPI fork
   patch "plugin-mcp" (BierDav/CLIProxyAPI, `docs/mcp-gateway.md`, "Plugin
   servers"); the official host ignores the declaration.
+- `framework/speech` reads speech-to-text requests, so every speech plugin
+  takes the same ones.
 - `framework/sse` splits upstream server-sent events into frames, and
   `framework.ResolveAuthDir` finds the host's auth directory.
 

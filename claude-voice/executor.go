@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,9 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BierDav/cliproxyapi-plugins/framework/speech"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
-	"github.com/tidwall/gjson"
 )
 
 type execution struct {
@@ -36,9 +35,6 @@ type usageAttribution struct {
 	Source    string `json:"source,omitempty"`
 }
 
-// maxAudio bounds one request's audio: ten minutes at 16 kHz, 16 bits.
-const maxAudio = 10 * 60 * sampleRate * 2
-
 // job is what a request asks: the audio as 16 kHz mono PCM, the language and
 // the vocabulary to expect.
 type job struct {
@@ -48,105 +44,24 @@ type job struct {
 	// trace times the transcription (nil in tests that don't care).
 	trace *trace
 	// session is the voice session the audio belongs to, if any (session.go).
-	session *sessionRef
+	session *speech.Session
 }
 
-// parseJob reads the newest input_audio part of an OpenAI Chat Completions
-// request and its optional top-level language and keyterms fields.
+// parseJob reads a speech request; one that names no language gets the configured one.
 func parseJob(payload, original []byte) (job, error) {
-	body := payload
-	if !gjson.GetBytes(body, "messages").IsArray() {
-		body = original
-	}
-	var j job
-	// Extra fields can be dropped from the translated payload; the client's own request has them.
-	lookup := func(path string) gjson.Result {
-		if v := gjson.GetBytes(original, path); v.Exists() {
-			return v
+	r, err := speech.Parse(payload, original)
+	if err != nil {
+		var refused *speech.Error
+		if errors.As(err, &refused) {
+			return job{}, newStatusError(refused.Status, "%s", refused.Message)
 		}
-		return gjson.GetBytes(payload, path)
+		return job{}, err
 	}
-	if ref := lookup("voice_session"); ref.Exists() {
-		id := strings.TrimSpace(ref.Get("id").String())
-		seq := ref.Get("seq")
-		if id == "" || len(id) > 128 || !seq.Exists() || seq.Int() < 0 {
-			return j, newStatusError(400, "voice_session needs an id and a seq from 0")
-		}
-		j.session = &sessionRef{ID: id, Seq: int(seq.Int()), Final: ref.Get("final").Bool()}
-	}
-	var audio gjson.Result
-	messages := gjson.GetBytes(body, "messages").Array()
-	for i := len(messages) - 1; i >= 0 && !audio.Exists(); i-- {
-		for _, part := range messages[i].Get("content").Array() {
-			if part.Get("type").String() == "input_audio" {
-				audio = part.Get("input_audio")
-			}
-		}
-	}
-	if !audio.Exists() && j.session == nil {
-		return j, newStatusError(400, "The request has no input_audio part")
-	}
-	if data := strings.TrimSpace(audio.Get("data").String()); data != "" || j.session == nil {
-		pcm, err := decodeAudio(data, audio.Get("format").String())
-		if err != nil {
-			return j, err
-		}
-		j.pcm = pcm
-	}
-	// A piece of a voice session may be empty: the first opens the stream, the last ends it.
-	if len(j.pcm) == 0 && j.session == nil {
-		return j, newStatusError(400, "The audio is empty")
-	}
-	if len(j.pcm) > maxAudio {
-		return j, newStatusError(413, "The audio is longer than ten minutes")
-	}
-	j.language = strings.TrimSpace(lookup("language").String())
+	j := job{pcm: r.PCM, language: r.Language, keyterms: r.Keyterms, session: r.Session}
 	if j.language == "" {
 		j.language = currentConfig().Language
 	}
-	if !validLanguage(j.language) {
-		return j, newStatusError(400, "Invalid language %q", j.language)
-	}
-	for _, k := range lookup("keyterms").Array() {
-		j.keyterms = append(j.keyterms, k.String())
-	}
 	return j, nil
-}
-
-// decodeAudio reads input_audio data: WAV (any rate and channels, made 16 kHz
-// mono) or raw 16 kHz mono 16-bit PCM.
-func decodeAudio(b64, format string) ([]byte, error) {
-	data, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		return nil, newStatusError(400, "input_audio.data is not base64")
-	}
-	switch strings.ToLower(strings.TrimSpace(format)) {
-	case "wav", "":
-		pcm, err := wavToPCM(data)
-		if err != nil {
-			return nil, newStatusError(400, "Unreadable WAV audio: %v", err)
-		}
-		return pcm, nil
-	case "pcm16", "pcm", "linear16":
-		if len(data)%2 != 0 {
-			return nil, newStatusError(400, "PCM audio has an odd number of bytes")
-		}
-		return data, nil
-	default:
-		return nil, newStatusError(400, "Unsupported audio format %q; send wav or 16 kHz mono pcm16", format)
-	}
-}
-
-func validLanguage(tag string) bool {
-	if len(tag) == 0 || len(tag) > 16 {
-		return false
-	}
-	for _, r := range tag {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
-			return false
-		}
-	}
-	return true
 }
 
 func execute(method string, raw []byte) (any, error) {

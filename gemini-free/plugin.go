@@ -26,6 +26,8 @@ const (
 	probeModel    = "gemini-3.1-flash-lite"
 	defaultPool   = "gcp"
 	defaultModels = probeModel
+	// defaultTranscribeModels is Google's speech-to-text model.
+	defaultTranscribeModels = "gemini-transcribe-1"
 )
 
 var (
@@ -46,18 +48,21 @@ type configuration struct {
 	PublicOrigin string `yaml:"public_base_url"`
 	Pool         string `yaml:"pool"`
 	Models       string `yaml:"models"`
+	Transcribe   string `yaml:"transcribe_models"`
 	VertexModels string `yaml:"vertex_models"`
 	VertexCredit string `yaml:"vertex_credit"`
 }
 
 // catalog is the set of models every enrolled account serves, published as
 // <pool>/<model> so that all accounts share one pool per model. Free models
-// use the account's restricted Gemini key; Vertex models call Vertex AI as
+// use the account's restricted Gemini key, and so do the transcribe models,
+// which turn speech into text (transcribe.go); Vertex models call Vertex AI as
 // the signed-in user, in the account's billed project.
 type catalog struct {
-	pool   string
-	models []string
-	vertex []string
+	pool       string
+	models     []string
+	transcribe []string
+	vertex     []string
 }
 
 func (c catalog) id(model string) string { return c.pool + "/" + model }
@@ -73,6 +78,12 @@ func (c catalog) upstream(id string) (name string, vertex, ok bool) {
 		return name, true, true
 	}
 	return "", false, false
+}
+
+// transcribes returns the speech-to-text model behind a pooled model ID.
+func (c catalog) transcribes(id string) (name string, ok bool) {
+	name, ok = strings.CutPrefix(strings.TrimPrefix(id, "models/"), c.pool+"/")
+	return name, ok && slices.Contains(c.transcribe, name)
 }
 
 func parseModels(list string) ([]string, error) {
@@ -105,13 +116,24 @@ func parseCatalog(cfg configuration) (catalog, error) {
 	if c.models, err = parseModels(list); err != nil {
 		return catalog{}, err
 	}
+	if list = cfg.Transcribe; strings.TrimSpace(list) == "" {
+		list = defaultTranscribeModels
+	}
+	if c.transcribe, err = parseModels(list); err != nil {
+		return catalog{}, err
+	}
+	for _, name := range c.transcribe {
+		if slices.Contains(c.models, name) {
+			return catalog{}, errors.New("Gemini Free serves " + name + " as a speech-to-text model; list it in transcribe_models only")
+		}
+	}
 	if strings.TrimSpace(cfg.VertexModels) != "" {
 		if c.vertex, err = parseModels(cfg.VertexModels); err != nil {
 			return catalog{}, err
 		}
 	}
 	for _, name := range c.vertex {
-		if slices.Contains(c.models, name) {
+		if slices.Contains(c.models, name) || slices.Contains(c.transcribe, name) {
 			return catalog{}, errors.New("Gemini Free cannot serve " + name + " from both the Free tier and Vertex AI")
 		}
 	}
@@ -144,6 +166,7 @@ type providerPlugin struct {
 	// credit budget of each Vertex AI project.
 	creditAmount float64
 	credits      map[string]*creditState
+	utterances   utterances
 }
 
 type accessToken struct {
@@ -164,6 +187,7 @@ func (p *providerPlugin) models() catalog {
 }
 
 func (p *providerPlugin) clearPending() {
+	p.utterances.clear()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	clear(p.pending)
@@ -258,13 +282,14 @@ func (p *providerPlugin) plugin() *framework.Plugin {
 	plugin := &framework.Plugin{
 		Identifier: provider,
 		Metadata: pluginapi.Metadata{
-			Name: "Gemini Free", Version: "0.5.0", Author: "Prox",
+			Name: "Gemini Free", Version: "0.6.0", Author: "Prox",
 			GitHubRepository: "https://github.com/BierDav/cliproxyapi-plugins/tree/main/gemini-free",
 			ConfigFields: []pluginapi.ConfigField{
 				{Name: "oauth_client_id", Type: pluginapi.ConfigFieldTypeString, Description: "Google OAuth web client ID. The matching secret is supplied in the gateway environment."},
 				{Name: "public_base_url", Type: pluginapi.ConfigFieldTypeString, Description: "HTTPS gateway origin reachable by the browser for the Google OAuth redirect."},
 				{Name: "pool", Type: pluginapi.ConfigFieldTypeString, Description: "Model prefix shared by all enrolled accounts. Defaults to gcp."},
 				{Name: "models", Type: pluginapi.ConfigFieldTypeString, Description: "Comma-separated Gemini models every account serves as <pool>/<model>. Defaults to " + defaultModels + "."},
+				{Name: "transcribe_models", Type: pluginapi.ConfigFieldTypeString, Description: "Comma-separated speech-to-text models every account serves as <pool>/<model>. Defaults to " + defaultTranscribeModels + "."},
 				{Name: "vertex_models", Type: pluginapi.ConfigFieldTypeString, Description: "Comma-separated models served through Vertex AI in each account's billed project, for example gemini-4-neon. Empty disables Vertex AI."},
 				{Name: "vertex_credit", Type: pluginapi.ConfigFieldTypeString, Description: "Google Cloud credit per account in its billing currency, for example 269.43. Enables Cloud Billing budgets that report the remaining credit and the free trial's end as quota."},
 			},
@@ -325,6 +350,17 @@ func (p *providerPlugin) plugin() *framework.Plugin {
 		}
 		for _, name := range models.models {
 			add(name, "Free")
+		}
+		for _, name := range models.transcribe {
+			id := models.id(name)
+			result.Models = append(result.Models, pluginapi.ModelInfo{
+				ID: id, Name: "models/" + id, Object: "model", OwnedBy: "google", Type: "gemini",
+				DisplayName:               displayName(name) + " · Free",
+				Description:               "Speech to text: transcribes input_audio on Chat Completions",
+				SupportedInputModalities:  []string{"audio"},
+				SupportedOutputModalities: []string{"text"},
+				SupportedParameters:       []string{"language", "keyterms", "transcription_mode"},
+			})
 		}
 		if c.Vertex != "" {
 			for _, name := range models.vertex {
