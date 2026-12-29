@@ -40,43 +40,6 @@ func wav(rate, channels int, samples []int16) []byte {
 	return b.Bytes()
 }
 
-func TestWAVToPCM(t *testing.T) {
-	in := []int16{1, -2, 300, -32768, 32767}
-	pcm, err := wavToPCM(wav(16000, 1, in))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, s := range in {
-		if got := int16(binary.LittleEndian.Uint16(pcm[i*2:])); got != s {
-			t.Fatalf("sample %d = %d, want %d", i, got, s)
-		}
-	}
-	stereo := make([]int16, 48000*2) // one second at 48 kHz, two channels
-	for i := range stereo {
-		stereo[i] = int16(100 * (i % 2))
-	}
-	pcm, err = wavToPCM(wav(48000, 2, stereo))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pcm) != 16000*2 {
-		t.Fatalf("48 kHz stereo became %d bytes, want one second at 16 kHz", len(pcm))
-	}
-	if got := int16(binary.LittleEndian.Uint16(pcm[100:])); got != 50 {
-		t.Fatalf("channels averaged to %d, want 50", got)
-	}
-	for _, bad := range [][]byte{[]byte("nope"), []byte("RIFF\x00\x00\x00\x00WAVE")} {
-		if _, err := wavToPCM(bad); err == nil {
-			t.Fatalf("%q was accepted", bad)
-		}
-	}
-	eight := wav(16000, 1, nil)
-	binary.LittleEndian.PutUint16(eight[34:], 8)
-	if _, err := wavToPCM(eight); err == nil {
-		t.Fatal("8-bit audio was accepted")
-	}
-}
-
 func request(t *testing.T, format string, audio []byte, extra string) []byte {
 	t.Helper()
 	return []byte(fmt.Sprintf(`{"model":"claude-voice",%s"messages":[{"role":"user","content":[{"type":"text","text":"transcribe"},{"type":"input_audio","input_audio":{"format":%q,"data":%q}}]}]}`,

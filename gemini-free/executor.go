@@ -33,13 +33,16 @@ func (p *providerPlugin) execute(method string, r rpc) (any, error) {
 		return nil, failure(http.StatusUnauthorized, "Invalid Gemini Free credential; enroll again")
 	}
 	alias := strings.TrimPrefix(r.Model, "models/")
-	model, vertex, ok := p.models().upstream(alias)
-	if !ok || (vertex && c.Vertex == "") {
-		return nil, failure(http.StatusNotFound, "Gemini Free does not serve this model")
-	}
 	source := translator.FromString(r.SourceFormat)
 	if source == "" {
 		source = translator.FromString(r.Format)
+	}
+	if model, ok := p.models().transcribes(alias); ok {
+		return p.transcribe(method, r, source, c.Key, model, alias)
+	}
+	model, vertex, ok := p.models().upstream(alias)
+	if !ok || (vertex && c.Vertex == "") {
+		return nil, failure(http.StatusNotFound, "Gemini Free does not serve this model")
 	}
 	if source != translator.FormatGemini && source != translator.FormatOpenAI && source != translator.FormatOpenAIResponse {
 		return nil, failure(http.StatusBadRequest, "Unsupported Gemini Free request format")

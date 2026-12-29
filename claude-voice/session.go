@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/BierDav/cliproxyapi-plugins/framework/speech"
 )
 
 // A voice session streams one dictation in pieces, so it is written down
@@ -18,13 +20,6 @@ import (
 // Sessions live in this plugin's memory, so a client that is told the session
 // is unknown (another gateway took over, it idled out) sends the whole
 // utterance in one request instead.
-
-// sessionRef is the voice_session a request names.
-type sessionRef struct {
-	ID    string
-	Seq   int
-	Final bool
-}
 
 type session struct {
 	mu     sync.Mutex
@@ -94,7 +89,7 @@ func runSession(ctx context.Context, callback string, j job) (string, account, e
 	case ref.Seq == s.seq:
 		// A retry of the last piece: its audio is in already.
 	case ref.Seq == s.seq+1:
-		if s.audio+len(j.pcm) > maxAudio {
+		if s.audio+len(j.pcm) > speech.MaxAudio {
 			drop(ref.ID, s)
 			return "", s.acc, newStatusError(413, "The voice session is longer than ten minutes")
 		}
