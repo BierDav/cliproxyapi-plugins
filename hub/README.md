@@ -226,11 +226,11 @@ Contact:
   "etag": "%EgUBAi43PRoEAQIFByIM...",
   "names": [{"display_name": "Anna Berger", "given_name": "Anna", "family_name": "Berger", "middle_name": "", "prefix": "", "suffix": ""}],
   "nicknames": ["Anni"],
-  "phones": [{"value": "0664 1234567", "canonical": "+436641234567", "type": "mobile"}],
-  "emails": [{"value": "anna@example.at", "type": "home"}],
-  "organizations": [{"name": "FH OÖ", "title": "Lecturer"}],
+  "phones": [{"value": "202 555 0142", "canonical": "+12025550142", "type": "mobile"}],
+  "emails": [{"value": "anna@example.org", "type": "home"}],
+  "organizations": [{"name": "Example College", "title": "Lecturer"}],
   "birthdays": [{"date": "--03-09"}, {"date": "1990-03-09", "text": "9 March"}],
-  "addresses": [{"formatted": "Hauptstraße 1\n4020 Linz", "city": "Linz", "postal_code": "4020", "country": "Austria", "type": "home"}],
+  "addresses": [{"formatted": "1 Example Street\n20001 Washington", "city": "Washington", "postal_code": "20001", "country": "USA", "type": "home"}],
   "starred": true,
   "updated_at": "2026-11-02T10:20:30Z"
 }

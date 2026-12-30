@@ -22,11 +22,11 @@ func newContactsEnv(t *testing.T) (*hub, *fakeGoogle) {
 		}{{Type: "PROFILE", UpdateTime: "2026-12-01T00:00:00Z"}, {Type: "CONTACT", UpdateTime: "2026-11-02T10:20:30.123Z"}}},
 		Names:          []personName{{DisplayName: "Anna Berger", GivenName: "Anna", FamilyName: "Berger", HonorificPrefix: "Dr."}},
 		Nicknames:      []personValue{{Value: "Anni"}},
-		PhoneNumbers:   []personPhone{{Value: "0664 1234567", CanonicalForm: "+436641234567", Type: "mobile"}},
-		EmailAddresses: []personEmail{{Value: "anna@example.at", Type: "home"}},
-		Organizations:  []personOrg{{Name: "FH OÖ", Title: "Lecturer"}},
+		PhoneNumbers:   []personPhone{{Value: "202 555 0142", CanonicalForm: "+12025550142", Type: "mobile"}},
+		EmailAddresses: []personEmail{{Value: "anna@example.org", Type: "home"}},
+		Organizations:  []personOrg{{Name: "Example College", Title: "Lecturer"}},
 		Birthdays:      []personBirthday{{Date: &googleDate{Month: 3, Day: 9}}, {Date: &googleDate{Year: 1990, Month: 3, Day: 9}, Text: "9 March"}},
-		Addresses:      []personAddress{{FormattedValue: "Hauptstraße 1\n4020 Linz", City: "Linz", PostalCode: "4020", Country: "Austria", Type: "home"}},
+		Addresses:      []personAddress{{FormattedValue: "1 Example Street\n20001 Washington", City: "Washington", PostalCode: "20001", Country: "USA", Type: "home"}},
 	}
 	g.people["people/c2"] = &googlePerson{ResourceName: "people/c2", Etag: "etag-1", Names: []personName{{DisplayName: "Ben"}}}
 	g.starred["people/c1"] = true
@@ -49,11 +49,11 @@ func TestContactsList(t *testing.T) {
 		ResourceName: "people/c1", Etag: "etag-1",
 		Names:         []ContactName{{DisplayName: "Anna Berger", GivenName: "Anna", FamilyName: "Berger", Prefix: "Dr."}},
 		Nicknames:     []string{"Anni"},
-		Phones:        []ContactPhone{{Value: "0664 1234567", Canonical: "+436641234567", Type: "mobile"}},
-		Emails:        []ContactEmail{{Value: "anna@example.at", Type: "home"}},
-		Organizations: []ContactOrganization{{Name: "FH OÖ", Title: "Lecturer"}},
+		Phones:        []ContactPhone{{Value: "202 555 0142", Canonical: "+12025550142", Type: "mobile"}},
+		Emails:        []ContactEmail{{Value: "anna@example.org", Type: "home"}},
+		Organizations: []ContactOrganization{{Name: "Example College", Title: "Lecturer"}},
 		Birthdays:     []ContactBirthday{{Date: "--03-09"}, {Date: "1990-03-09", Text: "9 March"}},
-		Addresses:     []ContactAddress{{Formatted: "Hauptstraße 1\n4020 Linz", City: "Linz", PostalCode: "4020", Country: "Austria", Type: "home"}},
+		Addresses:     []ContactAddress{{Formatted: "1 Example Street\n20001 Washington", City: "Washington", PostalCode: "20001", Country: "USA", Type: "home"}},
 		Starred:       true,
 		UpdatedAt:     "2026-11-02T10:20:30Z",
 	}

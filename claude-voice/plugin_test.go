@@ -47,12 +47,12 @@ func request(t *testing.T, format string, audio []byte, extra string) []byte {
 }
 
 func TestParseJob(t *testing.T) {
-	body := request(t, "wav", wav(16000, 1, []int16{1, 2, 3}), `"language":"de","keyterms":["Alexander Bergmann","Steffanie Muster"],`)
+	body := request(t, "wav", wav(16000, 1, []int16{1, 2, 3}), `"language":"de","keyterms":["Alex Example","Jamie Sample"],`)
 	j, err := parseJob(body, body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if j.language != "de" || len(j.pcm) != 6 || strings.Join(j.keyterms, "|") != "Alexander Bergmann|Steffanie Muster" {
+	if j.language != "de" || len(j.pcm) != 6 || strings.Join(j.keyterms, "|") != "Alex Example|Jamie Sample" {
 		t.Fatalf("job = %+v", j)
 	}
 	// The translated payload may lose extra fields; the original request keeps them.
@@ -211,7 +211,7 @@ func (v *fakeVoice) serve(t *testing.T) {
 		}
 		for _, m := range []string{
 			`{"type":"TranscriptText","data":"Ruf bitte"}`,
-			`{"type":"TranscriptText","data":"Ruf bitte Alexander Bergmann an."}`,
+			`{"type":"TranscriptText","data":"Ruf bitte Alex Example an."}`,
 			`{"type":"TranscriptEndpoint"}`,
 			`{"type":"TranscriptText","data":"Danke. "}`,
 		} {
@@ -248,7 +248,7 @@ func TestExecuteFallsThroughRefusedAccounts(t *testing.T) {
 	v.serve(t)
 
 	audio := wav(16000, 1, make([]int16, 16000)) // one second
-	body := request(t, "wav", audio, `"keyterms":["Alexander Bergmann"],`)
+	body := request(t, "wav", audio, `"keyterms":["Alex Example"],`)
 	// Rotation starts anywhere: every start must reach the good account.
 	for range 3 {
 		out, err := execute(pluginabi.MethodExecutorExecute, executorRequest(t, body, ""))
@@ -264,7 +264,7 @@ func TestExecuteFallsThroughRefusedAccounts(t *testing.T) {
 		if err := json.Unmarshal(resp.Payload, &c); err != nil || len(c.Choices) != 1 {
 			t.Fatalf("payload = %s, %v", resp.Payload, err)
 		}
-		if got := c.Choices[0].Message.Content; got != "Ruf bitte Alexander Bergmann an. Danke." {
+		if got := c.Choices[0].Message.Content; got != "Ruf bitte Alex Example an. Danke." {
 			t.Fatalf("transcript = %q", got)
 		}
 		if resp.Attribution == nil || resp.Attribution.AuthIndex != "alex" || resp.Attribution.Source != "claude-alex" {
@@ -281,7 +281,7 @@ func TestExecuteFallsThroughRefusedAccounts(t *testing.T) {
 			t.Fatalf("a skipped account was used: token %q", tok)
 		}
 	}
-	if v.language != "de" || v.keyterms != "Alexander Bergmann" || v.audio != 3*32000 {
+	if v.language != "de" || v.keyterms != "Alex Example" || v.audio != 3*32000 {
 		t.Fatalf("server saw language %q, keyterms %q, %d audio bytes", v.language, v.keyterms, v.audio)
 	}
 }
@@ -309,7 +309,7 @@ func TestExecuteStream(t *testing.T) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	all := strings.Join(h.emitted, "")
-	if !strings.Contains(all, `"content":"Ruf bitte Alexander Bergmann an. Danke."`) || !strings.HasSuffix(all, "data: [DONE]\n\n") {
+	if !strings.Contains(all, `"content":"Ruf bitte Alex Example an. Danke."`) || !strings.HasSuffix(all, "data: [DONE]\n\n") {
 		t.Fatalf("stream = %s", all)
 	}
 }
@@ -419,7 +419,7 @@ func TestVoiceSession(t *testing.T) {
 		t.Fatalf("a piece out of order: %v", err)
 	}
 	text, err := piece("a", 2, true, 8000)
-	if err != nil || text != "Ruf bitte Alexander Bergmann an. Danke." {
+	if err != nil || text != "Ruf bitte Alex Example an. Danke." {
 		t.Fatalf("final = %q, %v", text, err)
 	}
 	v.mu.Lock()
