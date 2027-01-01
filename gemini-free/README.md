@@ -111,11 +111,12 @@ account. A request is refused when:
   Vertex AI models only after the first report.
 
 The plugin reads the credit at most every five minutes. In between it adds up
-the tokens of each response at prices above Gemini 4 Neon's and keeps counting
-usage from up to eight hours before the last report, the longest delay Google
-gives. Raise the prices in
-`guard.go` before serving a more expensive model. This count is in memory, so
-the reserve covers a gateway restart and requests still running.
+the tokens of each response at prices above Gemini 4 Neon's. Google can take a
+day to report usage, so the plugin also counts its own usage from the 24 hours
+before the last report. An account close to its reserve can therefore pause
+early and resume later. Raise the prices in `guard.go` before serving a more
+expensive model. This count is in memory, so the reserve covers a gateway
+restart and requests still running.
 
 The check covers what this plugin sends. Other usage on the same billing
 account can still be charged. Free tier models and token counts are free and
