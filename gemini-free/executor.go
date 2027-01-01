@@ -70,12 +70,20 @@ func (p *providerPlugin) execute(method string, r rpc) (any, error) {
 		request = func(action string, payload []byte) framework.HTTPRequest {
 			return vertexRequest(token, c.Vertex, model, action, payload)
 		}
+		// Counting tokens is free of charge.
 		if method != pluginabi.MethodExecutorCountTokens {
 			body = vertexBody(body)
+			if err := p.guardCredit(r.HostCallbackID, c); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if stream {
-		return p.startStream(r, source, request("streamGenerateContent?alt=sse", body), alias, vertex)
+		project := ""
+		if vertex {
+			project = c.Vertex
+		}
+		return p.startStream(r, source, request("streamGenerateContent?alt=sse", body), alias, project)
 	}
 	var result json.RawMessage
 	act := "generateContent"
@@ -97,6 +105,9 @@ func (p *providerPlugin) execute(method string, r rpc) (any, error) {
 	var err error
 	if vertex && act == "generateContent" {
 		body, err = p.generateVertex(r.HostCallbackID, req, &result)
+		if err == nil {
+			p.recordUse(c.Vertex, usageOf(result), len(body))
+		}
 	} else {
 		err = p.call(r.HostCallbackID, act+" with Gemini Free", req, &result)
 	}
@@ -130,7 +141,9 @@ func (p *providerPlugin) generateVertex(callbackID string, req framework.HTTPReq
 	return req.Body, decodeGoogleResponse(step, resp, err, result)
 }
 
-func (p *providerPlugin) startStream(r rpc, source translator.Format, req framework.HTTPRequest, alias string, vertex bool) (any, error) {
+// startStream opens a stream; project is the Vertex AI project it is billed
+// to, or empty for the Free tier.
+func (p *providerPlugin) startStream(r rpc, source translator.Format, req framework.HTTPRequest, alias, project string) (any, error) {
 	if r.StreamID == "" {
 		return nil, failure(http.StatusInternalServerError, "Missing Gemini Free output stream")
 	}
@@ -138,7 +151,7 @@ func (p *providerPlugin) startStream(r rpc, source translator.Format, req framew
 	req.Headers.Set("Accept", "text/event-stream")
 	upstream, err := p.host.OpenStream(ctx, r.HostCallbackID, req)
 	// Retry only a rejection received before any response was sent to the client.
-	if vertex && err == nil && upstream.StatusCode == http.StatusBadRequest {
+	if project != "" && err == nil && upstream.StatusCode == http.StatusBadRequest {
 		if repaired := repairVertexSignatures(req.Body, p.readGoogleRejection(ctx, upstream.ID)); repaired != nil {
 			_ = p.host.CloseStream(ctx, upstream.ID)
 			req.Body = repaired
@@ -156,12 +169,16 @@ func (p *providerPlugin) startStream(r rpc, source translator.Format, req framew
 		}
 		return nil, &googleError{status: upstream.StatusCode, step: step}
 	}
-	go p.forwardStream(r, source, alias, upstream.ID, req.Body)
+	go p.forwardStream(r, source, alias, upstream.ID, req.Body, project)
 	return map[string]any{"headers": http.Header{"Content-Type": {"text/event-stream"}}}, nil
 }
 
-func (p *providerPlugin) forwardStream(r rpc, source translator.Format, alias, upstream string, body []byte) {
+func (p *providerPlugin) forwardStream(r rpc, source translator.Format, alias, upstream string, body []byte, project string) {
 	ctx := context.Background()
+	var usage gjson.Result
+	if project != "" {
+		defer func() { p.recordUse(project, usage, len(body)) }()
+	}
 	defer p.host.CloseStream(ctx, upstream)
 	var failureMessage string
 	defer func() { p.host.CloseOutput(ctx, r.StreamID, failureMessage) }()
@@ -184,6 +201,9 @@ func (p *providerPlugin) forwardStream(r rpc, source translator.Format, alias, u
 	}
 	forward := func(frame []byte) bool {
 		data := sse.DataPayload(frame)
+		if latest := usageOf(data); latest.Exists() {
+			usage = latest
+		}
 		return len(data) == 0 || !json.Valid(data) || emit(data)
 	}
 	for {

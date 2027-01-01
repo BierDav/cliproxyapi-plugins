@@ -132,6 +132,7 @@ func TestVertexRetriesOnlySignatureRejections(t *testing.T) {
 					id := sha256.Sum256([]byte(c.Refresh))
 					p.tokens[hex.EncodeToString(id[:])] = accessToken{value: "vertex-access", expires: time.Now().Add(time.Hour)}
 					model = vertexModel
+					allowCredit(p, trialProj)
 				}
 				_, err := p.execute(method, rpc{StreamID: "destination", ExecutorRequest: pluginapi.ExecutorRequest{
 					Model: defaultPool + "/" + model, StorageJSON: c.auth().StorageJSON, SourceFormat: "gemini", Payload: []byte(payload),

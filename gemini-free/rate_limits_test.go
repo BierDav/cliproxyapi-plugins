@@ -74,6 +74,7 @@ func TestVertexRejectionCarriesModelCooldown(t *testing.T) {
 			c := credential{Type: provider, Project: "cliproxy-gf-0000000000000000", Email: "owner@example.test", Key: fakeKey, Vertex: trialProj, Refresh: "test-refresh"}
 			hash := sha256.Sum256([]byte(c.Refresh))
 			p.tokens[hex.EncodeToString(hash[:])] = accessToken{value: "vertex-access", expires: time.Now().Add(time.Hour)}
+			allowCredit(p, trialProj)
 			auth := c.auth()
 			if cooling, present := auth.Metadata["disable_cooling"]; !present || cooling != false {
 				t.Fatal("Gemini credential did not opt into CLIProxyAPI cooling")

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BierDav/cliproxyapi-plugins/framework"
@@ -76,6 +77,15 @@ type creditState struct {
 	trial    time.Time
 	searched bool
 	reports  map[string]*creditReport
+
+	// guard.go: loading allows one read at a time, since concurrent reads
+	// would take each other's Pub/Sub messages, and guard one decision. view is
+	// the last reading and uses what Cloud Billing may not have reported yet.
+	loading, guard sync.Mutex
+	view           *creditView
+	nextRead       time.Time
+	readErr        error
+	uses           []creditUse
 }
 
 type pubsubPull struct {
@@ -381,28 +391,24 @@ type quotaRequest struct {
 	HostCallbackID string `json:"host_callback_id"`
 }
 
-func (p *providerPlugin) quota(r quotaRequest) (any, error) {
-	var c credential
-	if json.Unmarshal(r.StorageJSON, &c) != nil || !c.valid() {
-		return nil, failure(http.StatusUnauthorized, "Invalid Gemini Free credential; enroll again")
-	}
-	if c.Vertex == "" {
-		return nil, failure(http.StatusNotFound, "This Gemini Free account has no Google Cloud credit")
-	}
+// loadCredit reads an account's credit from Google Cloud and keeps the reading
+// for the credit guard. The first read sets up the account's budgets.
+func (p *providerPlugin) loadCredit(cb string, c credential, state *creditState) (creditView, error) {
+	state.loading.Lock()
+	defer state.loading.Unlock()
 	p.mu.Lock()
 	amount := p.creditAmount
 	p.mu.Unlock()
-	token, err := p.vertexAccessToken(r.HostCallbackID, c)
+	token, err := p.vertexAccessToken(cb, c)
 	if err != nil {
-		return nil, err
+		return creditView{}, err
 	}
-	state := p.credit(c.Vertex)
 	p.mu.Lock()
 	ready, account, searched := state.ready, state.account, state.searched
 	p.mu.Unlock()
 	if !ready {
-		if account, err = p.ensureCreditBudget(r.HostCallbackID, token, c, amount); err != nil {
-			return nil, err
+		if account, err = p.ensureCreditBudget(cb, token, c, amount); err != nil {
+			return creditView{}, err
 		}
 		p.mu.Lock()
 		state.ready, state.account = true, account
@@ -411,7 +417,7 @@ func (p *providerPlugin) quota(r quotaRequest) (any, error) {
 	if !searched {
 		// Without the trial's start the quota still shows the credit, just
 		// without an end date; the next read looks again.
-		if start, err := p.trialStart(r.HostCallbackID, token, c.Vertex, account); err == nil {
+		if start, err := p.trialStart(cb, token, c.Vertex, account); err == nil {
 			p.mu.Lock()
 			state.trial, state.searched = start, true
 			p.mu.Unlock()
@@ -421,33 +427,52 @@ func (p *providerPlugin) quota(r quotaRequest) (any, error) {
 		Open bool `json:"open"`
 	}
 	// Google closes a free trial billing account when its credit ends.
-	if err := p.cloud(r.HostCallbackID, token, "", "read the billing account", http.MethodGet, billingAPI+account, nil, &billing); err != nil {
-		return nil, err
+	if err := p.cloud(cb, token, "", "read the billing account", http.MethodGet, billingAPI+account, nil, &billing); err != nil {
+		return creditView{}, err
 	}
-	if err := p.readCredit(r.HostCallbackID, token, c, state); err != nil {
-		return nil, err
+	if err := p.readCredit(cb, token, c, state); err != nil {
+		return creditView{}, err
 	}
 	p.mu.Lock()
-	cost, net, trial := state.reports[costLabel], state.reports[netLabel], state.trial
-	p.mu.Unlock()
+	defer p.mu.Unlock()
+	view := creditView{cost: state.reports[costLabel], net: state.reports[netLabel], open: billing.Open}
+	if !state.trial.IsZero() {
+		view.ends = state.trial.Add(trialDays * 24 * time.Hour)
+	}
+	state.view, state.nextRead = &view, time.Now().Add(creditRefresh)
+	return view, nil
+}
+
+func (p *providerPlugin) quota(r quotaRequest) (any, error) {
+	var c credential
+	if json.Unmarshal(r.StorageJSON, &c) != nil || !c.valid() {
+		return nil, failure(http.StatusUnauthorized, "Invalid Gemini Free credential; enroll again")
+	}
+	if c.Vertex == "" {
+		return nil, failure(http.StatusNotFound, "This Gemini Free account has no Google Cloud credit")
+	}
+	view, err := p.loadCredit(r.HostCallbackID, c, p.credit(c.Vertex))
+	if err != nil {
+		return nil, err
+	}
 	response := pluginapi.QuotaFetchResponse{Subscription: &pluginapi.QuotaSubscription{Plan: "Google Cloud credits", TierName: c.Vertex}}
 	bucket := pluginapi.QuotaBucket{Window: "credit"}
-	var ends time.Time
-	if !trial.IsZero() {
-		ends = trial.Add(trialDays * 24 * time.Hour)
+	ends := view.ends
+	if !ends.IsZero() {
 		bucket.ResetTime = ends.UTC().Format(time.RFC3339)
 	}
-	ended := !billing.Open || (!ends.IsZero() && time.Now().After(ends))
+	ended := view.ended(time.Now())
 	switch {
-	case cost == nil || net == nil:
+	case view.cost == nil || view.net == nil:
 		// Cloud Billing reports a new budget a few times a day.
 		bucket.RemainingFraction, bucket.Description = 1, "Waiting for Google Cloud's first spend report"
 		if ended {
 			bucket.RemainingFraction, bucket.Description = 0, "The Google Cloud credit has ended"
 		}
 	default:
-		spent := math.Max(0, cost.Cost-net.Cost)
-		left := math.Max(0, cost.Budget-spent)
+		cost := view.cost
+		spent := math.Max(0, cost.Cost-view.net.Cost)
+		left := view.left()
 		if ended {
 			left = 0
 		}
@@ -456,13 +481,9 @@ func (p *providerPlugin) quota(r quotaRequest) (any, error) {
 			{Key: "spent", Label: "Spent", Value: spent, Format: "currency", Currency: cost.Currency},
 			{Key: "credit", Label: "Credit", Value: cost.Budget, Format: "currency", Currency: cost.Currency},
 		}
-		reported := cost.published
-		if net.published.Before(reported) {
-			reported = net.published
-		}
 		bucket.RemainingFraction = left / cost.Budget
 		bucket.Description = fmt.Sprintf("%s of %s left, reported %s", money(left, cost.Currency), money(cost.Budget, cost.Currency),
-			reported.UTC().Format("2 Jan 15:04 UTC"))
+			view.reported().UTC().Format("2 Jan 15:04 UTC"))
 	}
 	switch {
 	case ended && !ends.IsZero() && time.Now().After(ends):

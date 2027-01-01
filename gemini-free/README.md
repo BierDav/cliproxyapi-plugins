@@ -60,7 +60,9 @@ or service account key is needed, which new projects' default organization
 policies often forbid. An account whose billing is linked but not yet paid up
 is still enrolled; its Vertex AI requests fail until billing works. Accounts
 without a billed project serve only the Free tier models. Re-enroll existing
-accounts after setting `vertex_models`.
+accounts after setting `vertex_models`. Vertex AI models also need
+`vertex_credit`, since requests the credit doesn't cover are refused (see
+"No charges beyond the credit").
 
 `vertex_credit` is each account's Google Cloud credit in its billing currency,
 as the credits page of Cloud Billing shows it (the $300 trial is €269.43 in
@@ -90,6 +92,33 @@ derives both:
   quota's reset time. After that date, or once Google closes the billing
   account, the quota shows no credit left. Audit logs are kept for 400 days.
   If the start can't be found, the quota shows no end date.
+
+## No charges beyond the credit
+
+Google keeps serving a paid billing account whose credit is used up and
+charges its payment method. Its spend caps count cost before credits and start
+again every month, so they don't prevent that. The plugin therefore checks the
+credit before every Vertex AI request, and refuses the request with HTTP 429
+unless the credit is known to cover it. The gateway then tries the next
+account. A request is refused when:
+
+- the credit left, minus usage Cloud Billing has not reported yet, is down to
+  a reserve of 10% of the credit;
+- the free trial has ended, ends within an hour, or its end date is unknown;
+- the billing account is closed; or
+- the credit can't be read, or Cloud Billing's last report is over 12 hours
+  old. It normally reports several times a day. A new account therefore serves
+  Vertex AI models only after the first report.
+
+The plugin reads the credit at most every five minutes. In between it adds up
+the tokens of each response at prices above Gemini 4 Neon's and keeps counting
+usage from up to three hours before the last report. Raise the prices in
+`guard.go` before serving a more expensive model. This count is in memory, so
+the reserve covers a gateway restart and requests still running.
+
+The check covers what this plugin sends. Other usage on the same billing
+account can still be charged. Free tier models and token counts are free and
+not checked.
 
 ## Enroll and use an account
 

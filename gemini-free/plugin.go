@@ -282,7 +282,7 @@ func (p *providerPlugin) plugin() *framework.Plugin {
 	plugin := &framework.Plugin{
 		Identifier: provider,
 		Metadata: pluginapi.Metadata{
-			Name: "Gemini Free", Version: "0.6.0", Author: "Prox",
+			Name: "Gemini Free", Version: "0.7.0", Author: "Prox",
 			GitHubRepository: "https://github.com/BierDav/cliproxyapi-plugins/tree/main/gemini-free",
 			ConfigFields: []pluginapi.ConfigField{
 				{Name: "oauth_client_id", Type: pluginapi.ConfigFieldTypeString, Description: "Google OAuth web client ID. The matching secret is supplied in the gateway environment."},
@@ -291,7 +291,7 @@ func (p *providerPlugin) plugin() *framework.Plugin {
 				{Name: "models", Type: pluginapi.ConfigFieldTypeString, Description: "Comma-separated Gemini models every account serves as <pool>/<model>. Defaults to " + defaultModels + "."},
 				{Name: "transcribe_models", Type: pluginapi.ConfigFieldTypeString, Description: "Comma-separated speech-to-text models every account serves as <pool>/<model>. Defaults to " + defaultTranscribeModels + "."},
 				{Name: "vertex_models", Type: pluginapi.ConfigFieldTypeString, Description: "Comma-separated models served through Vertex AI in each account's billed project, for example gemini-4-neon. Empty disables Vertex AI."},
-				{Name: "vertex_credit", Type: pluginapi.ConfigFieldTypeString, Description: "Google Cloud credit per account in its billing currency, for example 269.43. Enables Cloud Billing budgets that report the remaining credit and the free trial's end as quota."},
+				{Name: "vertex_credit", Type: pluginapi.ConfigFieldTypeString, Description: "Google Cloud credit per account in its billing currency, for example 269.43. Required for vertex_models: Cloud Billing budgets report the remaining credit, and requests it does not cover are refused."},
 			},
 		},
 		Capabilities: framework.Capabilities{

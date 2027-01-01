@@ -456,6 +456,7 @@ func TestEnrollVertexThenServeBothTiers(t *testing.T) {
 			t.Fatalf("expected %s to declare thinking support, or the host strips thinkingConfig", m.ID)
 		}
 	}
+	allowCredit(p, trialProj)
 	for _, r := range []struct {
 		method, format string
 		payload        string
