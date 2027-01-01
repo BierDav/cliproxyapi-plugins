@@ -112,7 +112,8 @@ account. A request is refused when:
 
 The plugin reads the credit at most every five minutes. In between it adds up
 the tokens of each response at prices above Gemini 4 Neon's and keeps counting
-usage from up to three hours before the last report. Raise the prices in
+usage from up to eight hours before the last report, the longest delay Google
+gives. Raise the prices in
 `guard.go` before serving a more expensive model. This count is in memory, so
 the reserve covers a gateway restart and requests still running.
 

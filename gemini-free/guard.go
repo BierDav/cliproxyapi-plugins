@@ -27,9 +27,10 @@ const (
 	// creditStale is the age at which Cloud Billing's last report no longer
 	// counts. It normally reports several times a day.
 	creditStale = 12 * time.Hour
-	// billingLag is how far a report may trail the usage it covers. Usage from
-	// that time before a report is counted again, so the guard errs early.
-	billingLag = 3 * time.Hour
+	// billingLag is how far a report may trail the usage it covers; Google
+	// gives 2 to 8 hours. Usage from that time before a report is counted
+	// again, so the guard errs early.
+	billingLag = 8 * time.Hour
 	// trialMargin stops requests shortly before the free trial ends.
 	trialMargin = time.Hour
 
